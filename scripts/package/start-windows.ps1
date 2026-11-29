@@ -7,13 +7,13 @@ $InstallDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $DataDir = Join-Path $env:LOCALAPPDATA 'Suwayomi Merge\data'
 $env:SUWAYOMI_MERGE_DATA = $DataDir
 $WebUiHashFile = Join-Path $DataDir '.bundled-webui.sha256'
-New-Item -ItemType Directory -Force -Path $DataDir, (Join-Path $DataDir 'tmp'), (Join-Path $DataDir 'home'), (Join-Path $DataDir 'logs') | Out-Null
-$env:USERPROFILE = Join-Path $DataDir 'home'
-$env:APPDATA = Join-Path $DataDir 'config\Roaming'
-$env:LOCALAPPDATA = Join-Path $DataDir 'config\Local'
+$IsolatedProfile = Join-Path $DataDir 'home'
+$env:USERPROFILE = $IsolatedProfile
+$env:APPDATA = Join-Path $IsolatedProfile 'AppData\Roaming'
+$env:LOCALAPPDATA = Join-Path $IsolatedProfile 'AppData\Local'
 $env:TEMP = Join-Path $DataDir 'tmp'
 $env:TMP = $env:TEMP
-New-Item -ItemType Directory -Force -Path $env:APPDATA, $env:LOCALAPPDATA, $env:TEMP | Out-Null
+New-Item -ItemType Directory -Force -Path $DataDir, $env:APPDATA, $env:LOCALAPPDATA, $env:TEMP, (Join-Path $DataDir 'logs') | Out-Null
 $WebUiHash = (Get-Content (Join-Path $InstallDir 'webui.sha256') -Raw).Trim()
 if (!(Test-Path $WebUiHashFile) -or (Get-Content $WebUiHashFile -Raw).Trim() -ne $WebUiHash) {
     Remove-Item (Join-Path $DataDir 'webUI') -Recurse -Force -ErrorAction SilentlyContinue
