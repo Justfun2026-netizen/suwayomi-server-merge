@@ -238,8 +238,8 @@ object NavigationRepository {
                         val icon = Extension.proxyExtensionIconUrl(it[ExtensionTable.pkgName])
                         Pair(name, icon)
                     }
-                }
             }
+        }
 
     fun getCategories(
         pageNum: Int? = null,
