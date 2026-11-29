@@ -347,7 +347,7 @@ jobs:
           Set-Content (Join-Path $DataDir 'owner-data-sentinel') 'preserve'
           $Pml = Join-Path $env:RUNNER_TEMP 'server-file-writes.pml'
           $Csv = Join-Path $env:RUNNER_TEMP 'server-file-writes.csv'
-          $ProcmonStart = Start-Process $Procmon -ArgumentList @('-AcceptEula', '-Quiet', '-Minimized', '-BackingFile', "`"$Pml`"") -PassThru
+          $ProcmonStart = Start-Process $Procmon -ArgumentList @('-AcceptEula', '-Quiet', '-Minimized', '-Filter', 'Process Name,is,java.exe,include', '-BackingFile', "`"$Pml`"") -PassThru
           Start-Sleep -Seconds 2
           $env:SUWAYOMI_NO_BROWSER = '1'
           $env:JAVA_TOOL_OPTIONS = '-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=9 -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=9 -Dhttp.nonProxyHosts=localhost|127.0.0.1'
