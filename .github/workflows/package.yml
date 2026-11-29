@@ -152,7 +152,7 @@ jobs:
           JAR="$(find server/build -maxdepth 1 -type f -name '*.jar' -print -quit)"
           test -n "$JAR"
           cp "$JAR" package-inputs/server.jar
-          cp -a webui-source/dist package-inputs/webui
+          cp -a webui-source/build package-inputs/webui
           printf '%s\n' "$VERSION" > package-inputs/version.txt
           printf '%s\n' "$WEBUI_SHA" > package-inputs/webui-sha.txt
           printf '%s\n' "$GITHUB_SHA" > package-inputs/server-sha.txt
