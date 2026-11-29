@@ -126,4 +126,46 @@ class ForkDoctorServiceTest : ApplicationTest() {
                 mangaDir.deleteRecursively()
             }
         }
+
+    @Test
+    fun `D21 move adoption and undo restore the original file snapshot`() =
+        runBlocking {
+            val reindex = ForkReindexService(gate = ForkGate.allOn, queueBusy = { false })
+            val manga = ForkTestFixtures.manga("Reindex move snapshot")
+            val chapter = ForkTestFixtures.chapter(manga, 1f, 1, name = "Chapter 1")
+            val mangaDir = File(getMangaDownloadDir(manga))
+            val orphan = File(mangaDir, "source-chapter-1.cbz")
+            val payload = byteArrayOf(6, 42, 23, 16, 15, 8)
+            mangaDir.mkdirs()
+            orphan.writeBytes(payload)
+            val downloads = File(Injekt.get<ApplicationDirs>().downloadsRoot)
+            val beforeFiles = captureStateSnapshot(downloads).downloadFiles
+
+            try {
+                val match = reindex.scan(listOf(manga)).orphans.single()
+                assertEquals(ReindexMatch.EXACT, match.match)
+                assertEquals(listOf(chapter), match.chapterIds)
+
+                val journalId =
+                    reindex
+                        .adopt(
+                            listOf(ReindexAdoption(chapter, match.path)),
+                            ReindexAdoptMode.MOVE,
+                            dryRun = false,
+                        ).single()
+                val adopted = File(getChapterCbzPath(manga, chapter))
+                assertFalse(orphan.exists(), "move mode removes the original path after adoption")
+                assertContentEquals(payload, adopted.readBytes())
+                assertTrue(ForkTestFixtures.chapterRow(chapter)[ChapterTable.isDownloaded])
+
+                reindex.undoAdopt(journalId)
+                assertTrue(orphan.isFile, "undo restores the original path")
+                assertContentEquals(payload, orphan.readBytes())
+                assertFalse(adopted.exists(), "undo removes only the adopted destination")
+                assertEquals(beforeFiles, captureStateSnapshot(downloads).downloadFiles)
+                assertFalse(ForkTestFixtures.chapterRow(chapter)[ChapterTable.isDownloaded])
+            } finally {
+                mangaDir.deleteRecursively()
+            }
+        }
 }
