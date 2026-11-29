@@ -175,11 +175,11 @@ object ForkVisibility {
      */
     fun opds(
         base: Op<Boolean>,
-        visibility: MergeOpdsVisibility = serverConfig.mergeOpdsVisibility.value,
+        visibility: MergeOpdsVisibility? = null,
     ): Op<Boolean> {
         if (!isActive()) return base
         val excludedStates =
-            when (visibility) {
+            when (visibility ?: serverConfig.mergeOpdsVisibility.value) {
                 MergeOpdsVisibility.MERGED_ONLY -> hiddenStates
                 MergeOpdsVisibility.BOTH -> listOf(LifecycleState.SOFT_REMOVED.name)
             }
