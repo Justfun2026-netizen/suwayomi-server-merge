@@ -57,5 +57,14 @@ for ($i = 0; $i -lt 60; $i++) {
     if ($Process.HasExited) { throw "Server exited with code $($Process.ExitCode); log: $Log" }
     Start-Sleep -Seconds 1
 }
-if (!$Ready) { throw "Server did not become ready; log: $Log" }
+if (!$Ready) {
+    $Diagnostics = @("Server did not become ready; log: $Log; error log: $ErrorLog")
+    foreach ($Path in @($Log, $ErrorLog)) {
+        if (Test-Path $Path) {
+            $Diagnostics += "--- $Path (last 120 lines) ---"
+            $Diagnostics += Get-Content -Path $Path -Tail 120
+        }
+    }
+    throw ($Diagnostics -join [Environment]::NewLine)
+}
 if ($env:SUWAYOMI_NO_BROWSER -ne '1') { Start-Process 'http://127.0.0.1:4567/' }
