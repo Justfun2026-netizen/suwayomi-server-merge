@@ -49,7 +49,7 @@ $Harvest = Join-Path $env:RUNNER_TEMP 'suwayomi-merge-files.wxs'
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLDIR" Name="Suwayomi Server Merge" />
       </Directory>
-      <Directory Id="ProgramMenuFolder">
+      <Directory Id="CommonProgramsFolder">
         <Directory Id="ProgramMenuDir" Name="Suwayomi Merge" />
       </Directory>
     </Directory>
