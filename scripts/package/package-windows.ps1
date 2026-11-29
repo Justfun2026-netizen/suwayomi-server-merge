@@ -69,6 +69,14 @@ $Harvest = Join-Path $env:RUNNER_TEMP 'suwayomi-merge-files.wxs'
 '@ | Set-Content -Path $Wxs -Encoding utf8
 & heat.exe dir $Stage -cg PackageFiles -dr INSTALLDIR -arch x64 -srd -sreg -sfrag -ag -var var.StageRoot -out $Harvest
 if ($LASTEXITCODE -ne 0) { throw "heat.exe exited $LASTEXITCODE" }
+$HarvestXml = Get-Content -Raw $Harvest
+$HarvestedComponents = [regex]::Matches($HarvestXml, '<Component(?=\s)[^>]*>').Count
+if ($HarvestedComponents -eq 0) { throw 'Heat produced no file components' }
+$HarvestXml = [regex]::Replace($HarvestXml, '<Component(?=\s)([^>]*)>', '<Component$1 Win64="yes">')
+if ([regex]::Matches($HarvestXml, '<Component(?=\s)[^>]*Win64="yes"[^>]*>').Count -ne $HarvestedComponents) {
+    throw 'Could not mark every harvested file component as 64-bit'
+}
+Set-Content -Path $Harvest -Value $HarvestXml -Encoding utf8
 & candle.exe -nologo "-dProductVersion=$ProductVersion" "-dForkVersion=$Version" -out (Join-Path $env:RUNNER_TEMP 'main.wixobj') $Wxs
 if ($LASTEXITCODE -ne 0) { throw "candle.exe main exited $LASTEXITCODE" }
 & candle.exe -nologo "-dStageRoot=$Stage" -out (Join-Path $env:RUNNER_TEMP 'files.wixobj') $Harvest
