@@ -173,10 +173,13 @@ object ForkVisibility {
      * `MERGED_ONLY` hides original manga consumed by a merge; `BOTH` keeps those source manga visible alongside
      * the virtual merged manga. Trashed manga stay hidden in either mode.
      */
-    fun opds(base: Op<Boolean>): Op<Boolean> {
+    fun opds(
+        base: Op<Boolean>,
+        visibility: MergeOpdsVisibility = serverConfig.mergeOpdsVisibility.value,
+    ): Op<Boolean> {
         if (!isActive()) return base
         val excludedStates =
-            when (serverConfig.mergeOpdsVisibility.value) {
+            when (visibility) {
                 MergeOpdsVisibility.MERGED_ONLY -> hiddenStates
                 MergeOpdsVisibility.BOTH -> listOf(LifecycleState.SOFT_REMOVED.name)
             }

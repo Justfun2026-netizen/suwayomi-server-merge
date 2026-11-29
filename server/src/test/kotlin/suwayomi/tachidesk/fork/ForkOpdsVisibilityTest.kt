@@ -1,3 +1,11 @@
+/*
+ * Copyright (C) Contributors to the Suwayomi project
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
 package suwayomi.tachidesk.fork
 
 import org.jetbrains.exposed.v1.core.JoinType
@@ -11,19 +19,16 @@ import suwayomi.tachidesk.fork.lifecycle.LifecycleState
 import suwayomi.tachidesk.fork.merge.ForkMergedSource
 import suwayomi.tachidesk.graphql.types.MergeOpdsVisibility
 import suwayomi.tachidesk.manga.model.table.MangaTable
-import suwayomi.tachidesk.server.serverConfig
 import suwayomi.tachidesk.test.ApplicationTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ForkOpdsVisibilityTest : ApplicationTest() {
     private val previousGate = ForkVisibility.gate
-    private val previousVisibility = serverConfig.mergeOpdsVisibility.value
 
     @AfterEach
     fun tearDown() {
         ForkVisibility.gate = previousGate
-        serverConfig.mergeOpdsVisibility.value = previousVisibility
         ForkTestFixtures.reset()
     }
 
@@ -34,7 +39,7 @@ class ForkOpdsVisibilityTest : ApplicationTest() {
 
         transaction {
             val before = statementCount
-            assertEquals(base, ForkVisibility.opds(base))
+            assertEquals(base, ForkVisibility.opds(base, MergeOpdsVisibility.MERGED_ONLY))
             assertEquals(JoinType.INNER, ForkVisibility.opdsSourceJoinType())
             assertEquals(before, statementCount)
         }
@@ -50,21 +55,19 @@ class ForkOpdsVisibilityTest : ApplicationTest() {
         ForkLifecycleStore.set(hiddenSource, LifecycleState.HIDDEN_BY_MERGE, "merged", null)
         ForkLifecycleStore.set(softRemoved, LifecycleState.SOFT_REMOVED, "trash", null)
 
-        serverConfig.mergeOpdsVisibility.value = MergeOpdsVisibility.MERGED_ONLY
-        val mergedOnly = visibleMangaIds()
+        val mergedOnly = visibleMangaIds(MergeOpdsVisibility.MERGED_ONLY)
         assertEquals(setOf(active, virtualMerged), mergedOnly)
         assertEquals(JoinType.LEFT, ForkVisibility.opdsSourceJoinType())
 
-        serverConfig.mergeOpdsVisibility.value = MergeOpdsVisibility.BOTH
-        val both = visibleMangaIds()
+        val both = visibleMangaIds(MergeOpdsVisibility.BOTH)
         assertEquals(setOf(active, hiddenSource, virtualMerged), both)
     }
 
-    private fun visibleMangaIds(): Set<Int> =
+    private fun visibleMangaIds(visibility: MergeOpdsVisibility): Set<Int> =
         transaction {
             MangaTable
                 .select(MangaTable.id)
-                .where { ForkVisibility.opds(MangaTable.inLibrary eq true) }
+                .where { ForkVisibility.opds(MangaTable.inLibrary eq true, visibility) }
                 .map { it[MangaTable.id].value }
                 .toSet()
         }
