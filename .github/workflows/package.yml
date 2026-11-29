@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  checks: read
 
 jobs:
   build-inputs:
@@ -38,12 +39,14 @@ jobs:
           fetch-depth: 0
       - name: Wait for green Fork CI on this exact server SHA
         id: server-ci
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "Waiting for Fork CI on $GITHUB_SHA"
           for attempt in $(seq 1 40); do
-            curl --fail --silent --show-error -H 'Cache-Control: no-cache' \
+            curl --fail --silent --show-error -H 'Cache-Control: no-cache' -H "Authorization: Bearer $GH_TOKEN" \
               "https://api.github.com/repos/Justfun2026-netizen/suwayomi-server-merge/commits/$GITHUB_SHA/check-runs?per_page=100" \
               -o server-check-runs.json
             state="$(jq -r '
