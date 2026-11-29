@@ -19,6 +19,7 @@ def main() -> int:
     trace = Path(sys.argv[1])
     root = Path(sys.argv[2]).resolve()
     violations: list[str] = []
+    kernel_control_writes = 0
     for line in trace.read_text(errors="replace").splitlines():
         if not any(call in line for call in MUTATING_CALLS) and not ("open(" in line or "openat(" in line):
             continue
@@ -45,13 +46,20 @@ def main() -> int:
                 target = root / target
         resolved = target.resolve(strict=False)
         if resolved != root and root not in resolved.parents:
-            violations.append(str(resolved))
+            # HotSpot adjusts this per-process kernel control file; it is not
+            # a persistent filesystem write or application data location.
+            if re.fullmatch(r"/proc/[0-9]+/coredump_filter", str(resolved)):
+                kernel_control_writes += 1
+            else:
+                violations.append(str(resolved))
     if violations:
         print(f"write paths outside the fresh data root: {len(violations)}", file=sys.stderr)
         for path in sorted(set(violations)):
             print(path, file=sys.stderr)
         return 1
-    print("file-write trace stayed inside the fresh data root")
+    if kernel_control_writes:
+        print(f"JVM kernel control writes (not persistent files): {kernel_control_writes}")
+    print("persistent file-write trace stayed inside the fresh data root")
     return 0
 
 

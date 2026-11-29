@@ -59,7 +59,7 @@ $Harvest = Join-Path $env:RUNNER_TEMP 'suwayomi-merge-files.wxs'
     </Feature>
     <DirectoryRef Id="ProgramMenuDir">
       <Component Id="MenuShortcut" Guid="*">
-        <Shortcut Id="StartMenuShortcut" Name="Suwayomi Merge" Target="[SystemFolder]WindowsPowerShell\v1.0\powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]start.ps1&quot;" WorkingDirectory="[INSTALLDIR]" />
+        <Shortcut Id="StartMenuShortcut" Name="Suwayomi Merge" Target="[SystemFolder]WindowsPowerShell\v1.0\powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]start.ps1&quot;" WorkingDirectory="INSTALLDIR" />
         <RemoveFolder Id="RemoveProgramMenuDir" On="uninstall" />
         <RegistryValue Root="HKLM" Key="Software\SuwayomiMerge\Installer" Name="installed" Type="integer" Value="1" KeyPath="yes" />
       </Component>
