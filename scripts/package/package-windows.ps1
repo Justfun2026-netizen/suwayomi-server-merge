@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory=$true)][string]$ServerJar,
     [Parameter(Mandatory=$true)][string]$WebUiDist,
     [Parameter(Mandatory=$true)][string]$RuntimeImage,
+    [Parameter(Mandatory=$true)][string]$PackageInfo,
     [Parameter(Mandatory=$true)][string]$Version,
     [Parameter(Mandatory=$true)][string]$ProductVersion,
     [Parameter(Mandatory=$true)][string]$OutputDir
@@ -16,6 +17,7 @@ $Stage = Join-Path $env:RUNNER_TEMP 'suwayomi-merge-stage'
 Remove-Item $Stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Stage, (Join-Path $Stage 'webui') | Out-Null
 Copy-Item $ServerJar (Join-Path $Stage 'server.jar')
+Copy-Item $PackageInfo (Join-Path $Stage 'package-info.txt')
 Copy-Item (Join-Path $WebUiDist '*') (Join-Path $Stage 'webui') -Recurse
 Copy-Item $RuntimeImage (Join-Path $Stage 'runtime') -Recurse
 $WebUiFiles = Get-ChildItem (Join-Path $Stage 'webui') -File -Recurse | Sort-Object FullName

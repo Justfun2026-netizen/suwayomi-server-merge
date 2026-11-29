@@ -1,17 +1,21 @@
 # This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
-name: Manual fork packages
+name: Fork package builds
 
 on:
+  push:
+    branches: [fork/claude-continuation-2]
+    paths: [.github/workflows/package.yml, packaging/**, scripts/package/**]
   workflow_dispatch:
     inputs:
       webui_sha:
         description: Exact green commit SHA from suwayomi-webui-merge/fork/claude-continuation-2
-        required: true
+        required: false
+        default: ''
         type: string
       fork_revision:
         description: Package revision suffix for <server-version>-fork.<n>
-        required: true
-        default: '1'
+        required: false
+        default: ''
         type: string
 
 permissions:
@@ -30,28 +34,64 @@ jobs:
       - name: Checkout server source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: fork/claude-continuation-2
+          ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Require green Fork CI on this exact server SHA
+      - name: Wait for green Fork CI on this exact server SHA
+        id: server-ci
         run: |
           set -euo pipefail
-          git ls-remote origin refs/heads/fork/claude-continuation-2 | awk -v sha="$GITHUB_SHA" '$1 == sha { found=1 } END { exit !found }'
-          curl --fail --silent --show-error "https://api.github.com/repos/Justfun2026-netizen/suwayomi-server-merge/commits/$GITHUB_SHA/check-runs?per_page=100" -o server-checks.json
-          jq -e '.total_count > 0 and any(.check_runs[]; .status == "completed" and .conclusion == "success") and all(.check_runs[]; .status == "completed" and (.conclusion == "success" or .conclusion == "skipped"))' server-checks.json
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Waiting for Fork CI on $GITHUB_SHA"
+          for attempt in $(seq 1 40); do
+            curl --fail --silent --show-error -H 'Cache-Control: no-cache' \
+              "https://api.github.com/repos/Justfun2026-netizen/suwayomi-server-merge/actions/runs?head_sha=$GITHUB_SHA&per_page=100" \
+              -o server-runs.json
+            latest="$(jq -c --arg sha "$GITHUB_SHA" '[.workflow_runs[] | select(.name == "Fork CI" and .head_sha == $sha)] | sort_by(.created_at) | reverse | .[0] // empty' server-runs.json)"
+            if [[ -n "$latest" ]]; then
+              status="$(jq -r '.status' <<<"$latest")"
+              conclusion="$(jq -r '.conclusion // "pending"' <<<"$latest")"
+              run_url="$(jq -r '.html_url' <<<"$latest")"
+              echo "Fork CI attempt $attempt: $status/$conclusion $run_url"
+              if [[ "$status" == completed ]]; then
+                if [[ "$conclusion" != success ]]; then
+                  echo "Fork CI did not succeed on $GITHUB_SHA" >&2
+                  exit 1
+                fi
+                printf 'fork_ci_url=%s\n' "$run_url" >> "$GITHUB_OUTPUT"
+                printf '## Exact-SHA package inputs\n\n- Server SHA: `%s`\n- Fork CI: %s\n' "$GITHUB_SHA" "$run_url" >> "$GITHUB_STEP_SUMMARY"
+                break
+              fi
+            else
+              echo "Fork CI run for $GITHUB_SHA is not visible yet (attempt $attempt/40)"
+            fi
+            if [[ "$attempt" == 40 ]]; then
+              echo "Timed out waiting for Fork CI on $GITHUB_SHA" >&2
+              exit 1
+            fi
+            sleep 45
+          done
       - name: Require exact green WebUI CI SHA
+        id: webui-check
         env:
-          WEBUI_SHA: ${{ inputs.webui_sha }}
+          REQUESTED_WEBUI_SHA: ${{ inputs.webui_sha }}
+          REQUESTED_FORK_REVISION: ${{ inputs.fork_revision }}
         run: |
           set -euo pipefail
+          WEBUI_SHA="${REQUESTED_WEBUI_SHA:-$(cat packaging/webui-sha.txt)}"
+          FORK_REVISION="${REQUESTED_FORK_REVISION:-$(cat packaging/fork-revision.txt)}"
           [[ "$WEBUI_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$FORK_REVISION" =~ ^[1-9][0-9]*$ ]]
           curl --fail --silent --show-error "https://api.github.com/repos/Justfun2026-netizen/suwayomi-webui-merge/commits/$WEBUI_SHA/check-runs?per_page=100" -o webui-checks.json
           jq -e '.total_count > 0 and any(.check_runs[]; .status == "completed" and .conclusion == "success") and all(.check_runs[]; .status == "completed" and (.conclusion == "success" or .conclusion == "skipped"))' webui-checks.json
           git ls-remote https://github.com/Justfun2026-netizen/suwayomi-webui-merge.git refs/heads/fork/claude-continuation-2 | awk -v sha="$WEBUI_SHA" '$1 == sha { found=1 } END { exit !found }'
+          printf 'webui_sha=%s\n' "$WEBUI_SHA" >> "$GITHUB_OUTPUT"
+          printf 'fork_revision=%s\n' "$FORK_REVISION" >> "$GITHUB_OUTPUT"
+          printf '## Package identity\n\n- Server SHA (`github.sha`): `%s`\n- WebUI SHA: `%s`\n- Fork revision: `%s`\n' "$GITHUB_SHA" "$WEBUI_SHA" "$FORK_REVISION" >> "$GITHUB_STEP_SUMMARY"
       - name: Check out the verified WebUI commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Justfun2026-netizen/suwayomi-webui-merge
-          ref: ${{ inputs.webui_sha }}
+          ref: ${{ steps.webui-check.outputs.webui_sha }}
           path: webui-source
       - name: Set up Node and pnpm
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
@@ -76,8 +116,8 @@ jobs:
       - name: Collect package inputs
         id: version
         env:
-          FORK_REVISION: ${{ inputs.fork_revision }}
-          WEBUI_SHA: ${{ inputs.webui_sha }}
+          FORK_REVISION: ${{ steps.webui-check.outputs.fork_revision }}
+          WEBUI_SHA: ${{ steps.webui-check.outputs.webui_sha }}
         run: |
           set -euo pipefail
           [[ "$FORK_REVISION" =~ ^[1-9][0-9]*$ ]]
@@ -91,10 +131,19 @@ jobs:
           cp -a webui-source/dist package-inputs/webui
           printf '%s\n' "$VERSION" > package-inputs/version.txt
           printf '%s\n' "$WEBUI_SHA" > package-inputs/webui-sha.txt
+          printf '%s\n' "$GITHUB_SHA" > package-inputs/server-sha.txt
+          cat > package-inputs/package-info.txt <<EOF
+          package_version=$VERSION
+          fork_revision=$FORK_REVISION
+          server_sha=$GITHUB_SHA
+          webui_sha=$WEBUI_SHA
+          EOF
           printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
           printf 'product_version=2.4.%s\n' "$COUNT" >> "$GITHUB_OUTPUT"
           printf 'server_sha=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           printf 'webui_sha=%s\n' "$WEBUI_SHA" >> "$GITHUB_OUTPUT"
+          printf 'fork_revision=%s\n' "$FORK_REVISION" >> "$GITHUB_OUTPUT"
+          printf '## Final package identity\n\n- Server SHA: `%s`\n- WebUI SHA: `%s`\n- Package version: `%s`\n' "$GITHUB_SHA" "$WEBUI_SHA" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload common package inputs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -110,7 +159,7 @@ jobs:
       - name: Checkout packaging scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: fork/claude-continuation-2
+          ref: ${{ github.sha }}
       - name: Download exact package inputs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -133,7 +182,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x scripts/package/package-linux.sh
-          scripts/package/package-linux.sh package-inputs/server.jar package-inputs/webui package-inputs/runtime "$VERSION" package-output
+          scripts/package/package-linux.sh package-inputs/server.jar package-inputs/webui package-inputs/runtime package-inputs/package-info.txt "$VERSION" package-output
       - name: Inspect and install on the runner
         env:
           VERSION: ${{ needs.build-inputs.outputs.version }}
@@ -195,7 +244,7 @@ jobs:
       - name: Upload deb and verification evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: suwayomi-server-merge-deb-${{ needs.build-inputs.outputs.version }}
+          name: suwayomi-server-merge-deb-${{ needs.build-inputs.outputs.version }}-${{ needs.build-inputs.outputs.server_sha }}
           path: package-output/
           if-no-files-found: error
           retention-days: 14
@@ -207,7 +256,7 @@ jobs:
       - name: Checkout packaging scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: fork/claude-continuation-2
+          ref: ${{ github.sha }}
       - name: Download exact package inputs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -239,6 +288,7 @@ jobs:
             -RuntimeImage "$PWD/package-inputs/runtime" `
             -Version "$env:VERSION" `
             -ProductVersion "$env:PRODUCT_VERSION" `
+          -PackageInfo "$PWD/package-inputs/package-info.txt" `
             -OutputDir "$PWD/package-output"
       - name: Install, exercise, and uninstall on the runner
         env:
@@ -299,7 +349,7 @@ jobs:
       - name: Upload MSI and verification evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: suwayomi-server-merge-msi-${{ needs.build-inputs.outputs.version }}
+          name: suwayomi-server-merge-msi-${{ needs.build-inputs.outputs.version }}-${{ needs.build-inputs.outputs.server_sha }}
           path: package-output/
           if-no-files-found: error
           retention-days: 14

@@ -5,11 +5,11 @@
 
 set -euo pipefail
 
-if [[ $# -ne 5 ]]; then
-    echo "usage: package-linux.sh <server.jar> <webui-dist> <runtime-image> <version> <output-dir>" >&2
+if [[ $# -ne 6 ]]; then
+    echo "usage: package-linux.sh <server.jar> <webui-dist> <runtime-image> <package-info> <version> <output-dir>" >&2
     exit 2
 fi
-JAR="$1"; WEBUI="$2"; RUNTIME="$3"; VERSION="$4"; OUT="$5"
+JAR="$1"; WEBUI="$2"; RUNTIME="$3"; PACKAGE_INFO="$4"; VERSION="$5"; OUT="$6"
 ROOT="$(cd -- "$(dirname -- "$0")/../.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -17,6 +17,7 @@ PKG="$WORK/pkg"
 INSTALL="$PKG/opt/suwayomi-server-merge"
 mkdir -p "$INSTALL/webui" "$PKG/usr/bin" "$PKG/usr/share/applications" "$PKG/DEBIAN" "$OUT"
 install -m 0644 "$JAR" "$INSTALL/server.jar"
+install -m 0644 "$PACKAGE_INFO" "$INSTALL/package-info.txt"
 cp -a "$WEBUI/." "$INSTALL/webui/"
 cp -a "$RUNTIME" "$INSTALL/runtime"
 WEBUI_SHA="$(cd "$INSTALL/webui" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
