@@ -49,8 +49,16 @@ $Harvest = Join-Path $env:RUNNER_TEMP 'suwayomi-merge-files.wxs'
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLDIR" Name="Suwayomi Server Merge" />
       </Directory>
-      <Directory Id="CommonProgramsFolder">
-        <Directory Id="ProgramMenuDir" Name="Suwayomi Merge" />
+      <Directory Id="CommonAppDataFolder">
+        <Directory Id="CommonStartMenuMicrosoft" Name="Microsoft">
+          <Directory Id="CommonStartMenuWindows" Name="Windows">
+            <Directory Id="CommonStartMenu" Name="Start Menu">
+              <Directory Id="CommonProgramsFolder" Name="Programs">
+                <Directory Id="ProgramMenuDir" Name="Suwayomi Merge" />
+              </Directory>
+            </Directory>
+          </Directory>
+        </Directory>
       </Directory>
     </Directory>
     <Feature Id="Main" Title="Suwayomi Merge" Level="1">
