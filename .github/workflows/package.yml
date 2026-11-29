@@ -44,25 +44,32 @@ jobs:
           echo "Waiting for Fork CI on $GITHUB_SHA"
           for attempt in $(seq 1 40); do
             curl --fail --silent --show-error -H 'Cache-Control: no-cache' \
-              "https://api.github.com/repos/Justfun2026-netizen/suwayomi-server-merge/actions/runs?head_sha=$GITHUB_SHA&per_page=100" \
-              -o server-runs.json
-            latest="$(jq -c --arg sha "$GITHUB_SHA" '[.workflow_runs[] | select(.name == "Fork CI" and .head_sha == $sha)] | sort_by(.created_at) | reverse | .[0] // empty' server-runs.json)"
-            if [[ -n "$latest" ]]; then
-              status="$(jq -r '.status' <<<"$latest")"
-              conclusion="$(jq -r '.conclusion // "pending"' <<<"$latest")"
-              run_url="$(jq -r '.html_url' <<<"$latest")"
-              echo "Fork CI attempt $attempt: $status/$conclusion $run_url"
-              if [[ "$status" == completed ]]; then
-                if [[ "$conclusion" != success ]]; then
-                  echo "Fork CI did not succeed on $GITHUB_SHA" >&2
-                  exit 1
-                fi
-                printf 'fork_ci_url=%s\n' "$run_url" >> "$GITHUB_OUTPUT"
-                printf '## Exact-SHA package inputs\n\n- Server SHA: `%s`\n- Fork CI: %s\n' "$GITHUB_SHA" "$run_url" >> "$GITHUB_STEP_SUMMARY"
-                break
-              fi
+              "https://api.github.com/repos/Justfun2026-netizen/suwayomi-server-merge/commits/$GITHUB_SHA/check-runs?per_page=100" \
+              -o server-check-runs.json
+            state="$(jq -r '
+              .check_runs as $checks |
+              [$checks[] | select(.name == "Decide which jobs are needed")] |
+              sort_by(.started_at) | last as $marker |
+              if $marker == null then "missing" else
+                [$checks[] | select(.check_suite.id == $marker.check_suite.id)] as $suite |
+                ($suite | map(select(.status != "completed")) | length) as $pending |
+                ($suite | map(select(.conclusion != "success" and .conclusion != "skipped")) | length) as $bad |
+                if $pending > 0 then "in_progress" elif $bad > 0 then "failure" else "success" end
+              end' server-check-runs.json)"
+            if [[ "$state" == success ]]; then
+              run_url="$(jq -r '
+                .check_runs as $checks |
+                [$checks[] | select(.name == "Decide which jobs are needed")] |
+                sort_by(.started_at) | last | .details_url | sub("/job/.*$"; "")' server-check-runs.json)"
+              echo "Fork CI completed successfully on $GITHUB_SHA: $run_url"
+              printf 'fork_ci_url=%s\n' "$run_url" >> "$GITHUB_OUTPUT"
+              printf '## Exact-SHA package inputs\n\n- Server SHA: `%s`\n- Fork CI: %s\n' "$GITHUB_SHA" "$run_url" >> "$GITHUB_STEP_SUMMARY"
+              break
+            elif [[ "$state" == failure ]]; then
+              echo "Fork CI did not succeed on $GITHUB_SHA" >&2
+              exit 1
             else
-              echo "Fork CI run for $GITHUB_SHA is not visible yet (attempt $attempt/40)"
+              echo "Fork CI attempt $attempt: $state"
             fi
             if [[ "$attempt" == 40 ]]; then
               echo "Timed out waiting for Fork CI on $GITHUB_SHA" >&2
