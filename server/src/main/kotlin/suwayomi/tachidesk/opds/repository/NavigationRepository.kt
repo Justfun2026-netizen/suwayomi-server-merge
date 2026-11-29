@@ -240,7 +240,6 @@ object NavigationRepository {
                     }
                 }
             }
-        }
 
     fun getCategories(
         pageNum: Int? = null,
