@@ -85,13 +85,14 @@ jobs:
         env:
           REQUESTED_WEBUI_SHA: ${{ inputs.webui_sha }}
           REQUESTED_FORK_REVISION: ${{ inputs.fork_revision }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           WEBUI_SHA="${REQUESTED_WEBUI_SHA:-$(cat packaging/webui-sha.txt)}"
           FORK_REVISION="${REQUESTED_FORK_REVISION:-$(cat packaging/fork-revision.txt)}"
           [[ "$WEBUI_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$FORK_REVISION" =~ ^[1-9][0-9]*$ ]]
-          curl --fail --silent --show-error "https://api.github.com/repos/Justfun2026-netizen/suwayomi-webui-merge/commits/$WEBUI_SHA/check-runs?per_page=100" -o webui-checks.json
+          curl --fail --silent --show-error -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/Justfun2026-netizen/suwayomi-webui-merge/commits/$WEBUI_SHA/check-runs?per_page=100" -o webui-checks.json
           jq -e '.total_count > 0 and any(.check_runs[]; .status == "completed" and .conclusion == "success") and all(.check_runs[]; .status == "completed" and (.conclusion == "success" or .conclusion == "skipped"))' webui-checks.json
           git ls-remote https://github.com/Justfun2026-netizen/suwayomi-webui-merge.git refs/heads/fork/claude-continuation-2 | awk -v sha="$WEBUI_SHA" '$1 == sha { found=1 } END { exit !found }'
           printf 'webui_sha=%s\n' "$WEBUI_SHA" >> "$GITHUB_OUTPUT"
