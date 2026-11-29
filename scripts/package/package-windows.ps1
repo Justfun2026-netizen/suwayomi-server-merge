@@ -67,11 +67,11 @@ $Harvest = Join-Path $env:RUNNER_TEMP 'suwayomi-merge-files.wxs'
   </Product>
 </Wix>
 '@ | Set-Content -Path $Wxs -Encoding utf8
-& heat.exe dir $Stage -cg PackageFiles -dr INSTALLDIR -srd -sreg -sfrag -ag -out $Harvest
+& heat.exe dir $Stage -cg PackageFiles -dr INSTALLDIR -srd -sreg -sfrag -ag -var var.StageRoot -out $Harvest
 if ($LASTEXITCODE -ne 0) { throw "heat.exe exited $LASTEXITCODE" }
 & candle.exe -nologo "-dProductVersion=$ProductVersion" "-dForkVersion=$Version" -out (Join-Path $env:RUNNER_TEMP 'main.wixobj') $Wxs
 if ($LASTEXITCODE -ne 0) { throw "candle.exe main exited $LASTEXITCODE" }
-& candle.exe -nologo -out (Join-Path $env:RUNNER_TEMP 'files.wixobj') $Harvest
+& candle.exe -nologo "-dStageRoot=$Stage" -out (Join-Path $env:RUNNER_TEMP 'files.wixobj') $Harvest
 if ($LASTEXITCODE -ne 0) { throw "candle.exe harvest exited $LASTEXITCODE" }
 $Msi = Join-Path $OutputDir "suwayomi-server-merge-$Version-x64.msi"
 & light.exe -nologo -ext WixUIExtension -out $Msi (Join-Path $env:RUNNER_TEMP 'main.wixobj') (Join-Path $env:RUNNER_TEMP 'files.wixobj')
