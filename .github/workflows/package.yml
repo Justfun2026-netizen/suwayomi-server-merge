@@ -149,7 +149,7 @@ jobs:
           (( COUNT <= 65535 ))
           VERSION="2.4.${COUNT}-fork.${FORK_REVISION}"
           mkdir -p package-inputs
-          JAR="$(find server/build/libs -maxdepth 1 -type f -name '*-all.jar' | head -n1)"
+          JAR="$(find server/build -maxdepth 1 -type f -name '*.jar' -print -quit)"
           test -n "$JAR"
           cp "$JAR" package-inputs/server.jar
           cp -a webui-source/dist package-inputs/webui
