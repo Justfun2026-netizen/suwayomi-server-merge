@@ -1,0 +1,305 @@
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+name: Manual fork packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      webui_sha:
+        description: Exact green commit SHA from suwayomi-webui-merge/fork/claude-continuation-2
+        required: true
+        type: string
+      fork_revision:
+        description: Package revision suffix for <server-version>-fork.<n>
+        required: true
+        default: '1'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-inputs:
+    if: github.ref == 'refs/heads/fork/claude-continuation-2'
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      product_version: ${{ steps.version.outputs.product_version }}
+      server_sha: ${{ steps.version.outputs.server_sha }}
+      webui_sha: ${{ steps.version.outputs.webui_sha }}
+    steps:
+      - name: Checkout server source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: fork/claude-continuation-2
+          fetch-depth: 0
+      - name: Require green Fork CI on this exact server SHA
+        run: |
+          set -euo pipefail
+          git ls-remote origin refs/heads/fork/claude-continuation-2 | awk -v sha="$GITHUB_SHA" '$1 == sha { found=1 } END { exit !found }'
+          curl --fail --silent --show-error "https://api.github.com/repos/Justfun2026-netizen/suwayomi-server-merge/commits/$GITHUB_SHA/check-runs?per_page=100" -o server-checks.json
+          jq -e '.total_count > 0 and any(.check_runs[]; .status == "completed" and .conclusion == "success") and all(.check_runs[]; .status == "completed" and (.conclusion == "success" or .conclusion == "skipped"))' server-checks.json
+      - name: Require exact green WebUI CI SHA
+        env:
+          WEBUI_SHA: ${{ inputs.webui_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$WEBUI_SHA" =~ ^[0-9a-f]{40}$ ]]
+          curl --fail --silent --show-error "https://api.github.com/repos/Justfun2026-netizen/suwayomi-webui-merge/commits/$WEBUI_SHA/check-runs?per_page=100" -o webui-checks.json
+          jq -e '.total_count > 0 and any(.check_runs[]; .status == "completed" and .conclusion == "success") and all(.check_runs[]; .status == "completed" and (.conclusion == "success" or .conclusion == "skipped"))' webui-checks.json
+          git ls-remote https://github.com/Justfun2026-netizen/suwayomi-webui-merge.git refs/heads/fork/claude-continuation-2 | awk -v sha="$WEBUI_SHA" '$1 == sha { found=1 } END { exit !found }'
+      - name: Check out the verified WebUI commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Justfun2026-netizen/suwayomi-webui-merge
+          ref: ${{ inputs.webui_sha }}
+          path: webui-source
+      - name: Set up Node and pnpm
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24.20.0'
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        with:
+          version: 11.1.2
+      - name: Build the fork WebUI
+        working-directory: webui-source
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Set up Java 25 and Gradle cache
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: zulu
+          java-version: '25'
+          cache: gradle
+      - name: Build the server JAR
+        run: ./gradlew :server:shadowJar --stacktrace
+      - name: Collect package inputs
+        id: version
+        env:
+          FORK_REVISION: ${{ inputs.fork_revision }}
+          WEBUI_SHA: ${{ inputs.webui_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$FORK_REVISION" =~ ^[1-9][0-9]*$ ]]
+          COUNT="$(git rev-list HEAD --count)"
+          (( COUNT <= 65535 ))
+          VERSION="2.4.${COUNT}-fork.${FORK_REVISION}"
+          mkdir -p package-inputs
+          JAR="$(find server/build/libs -maxdepth 1 -type f -name '*-all.jar' | head -n1)"
+          test -n "$JAR"
+          cp "$JAR" package-inputs/server.jar
+          cp -a webui-source/dist package-inputs/webui
+          printf '%s\n' "$VERSION" > package-inputs/version.txt
+          printf '%s\n' "$WEBUI_SHA" > package-inputs/webui-sha.txt
+          printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
+          printf 'product_version=2.4.%s\n' "$COUNT" >> "$GITHUB_OUTPUT"
+          printf 'server_sha=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          printf 'webui_sha=%s\n' "$WEBUI_SHA" >> "$GITHUB_OUTPUT"
+      - name: Upload common package inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: package-inputs-${{ github.sha }}
+          path: package-inputs/
+          if-no-files-found: error
+          retention-days: 7
+
+  deb:
+    needs: build-inputs
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout packaging scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: fork/claude-continuation-2
+      - name: Download exact package inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: package-inputs-${{ github.sha }}
+          path: package-inputs
+      - name: Set up Java 25 for Linux runtime image
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: zulu
+          java-version: '25'
+      - name: Build Linux runtime image
+        run: |
+          "$JAVA_HOME/bin/jlink" \
+            --add-modules java.base,java.compiler,java.datatransfer,java.desktop,java.instrument,java.logging,java.management,java.naming,java.prefs,java.scripting,java.se,java.security.jgss,java.security.sasl,java.sql,java.transaction.xa,java.xml,jdk.attach,jdk.crypto.ec,jdk.jdi,jdk.management,jdk.net,jdk.unsupported,jdk.unsupported.desktop,jdk.zipfs,jdk.accessibility \
+            --output package-inputs/runtime \
+            --strip-debug --no-man-pages --no-header-files --compress=2
+      - name: Build the self-contained deb
+        env:
+          VERSION: ${{ needs.build-inputs.outputs.version }}
+        run: |
+          set -euo pipefail
+          chmod +x scripts/package/package-linux.sh
+          scripts/package/package-linux.sh package-inputs/server.jar package-inputs/webui package-inputs/runtime "$VERSION" package-output
+      - name: Inspect and install on the runner
+        env:
+          VERSION: ${{ needs.build-inputs.outputs.version }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y lintian strace xdg-utils
+          lintian "package-output/suwayomi-server-merge_${VERSION}_amd64.deb" | tee package-output/lintian.txt || true
+          sudo dpkg -i "package-output/suwayomi-server-merge_${VERSION}_amd64.deb"
+          test -x /opt/suwayomi-server-merge/runtime/bin/java
+          test -x /opt/suwayomi-server-merge/start.sh
+          test -f /usr/share/applications/suwayomi-merge.desktop
+          test -f /usr/bin/suwayomi-merge
+          export SUWAYOMI_NO_BROWSER=1
+          export JAVA_TOOL_OPTIONS='-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=9 -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=9 -Dhttp.nonProxyHosts=localhost|127.0.0.1'
+          /opt/suwayomi-server-merge/start.sh
+          DATA_DIR="$HOME/.local/share/suwayomi-merge"
+          curl --fail --silent http://127.0.0.1:4567/ -o package-output/served-index.html
+          test -s package-output/served-index.html
+          python3 scripts/package/verify-webui.py http://127.0.0.1:4567 "$DATA_DIR"
+          curl --fail --silent -H 'Content-Type: application/json' -d '{"query":"{ settings { forkStockMode mergeEnabled duplicatesEnabled reindexEnabled doctorEnabled syncYomiEnabled updateMangas autoDownloadNewChapters koreaderSyncStrategyForward koreaderSyncStrategyBackward } }"}' http://127.0.0.1:4567/api/graphql -o package-output/settings.json
+          jq -e '.data.settings | .forkStockMode == true and .mergeEnabled == false and .duplicatesEnabled == false and .reindexEnabled == false and .doctorEnabled == false and .syncYomiEnabled == false and .updateMangas == false and .autoDownloadNewChapters == false and .koreaderSyncStrategyForward == "DISABLED" and .koreaderSyncStrategyBackward == "DISABLED"' package-output/settings.json
+          test -f "$DATA_DIR/server.conf"
+          find "$DATA_DIR" -maxdepth 2 -type f -name 'database*.mv.db' | grep -q .
+          test -d "$DATA_DIR/webUI"
+          /opt/suwayomi-server-merge/stop.sh
+          ! curl --fail --silent http://127.0.0.1:4567/ >/dev/null
+          TRACE_DATA="$RUNNER_TEMP/suwayomi-merge-write-trace"
+          mkdir -p "$TRACE_DATA/tmp" "$TRACE_DATA/home" "$TRACE_DATA/logs"
+          cp "$DATA_DIR/server.conf" "$TRACE_DATA/server.conf"
+          cp -a "$DATA_DIR/webUI" "$TRACE_DATA/webUI"
+          (
+            cd "$TRACE_DATA"
+            export JAVA_TOOL_OPTIONS='-XX:-UsePerfData -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=9 -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=9 -Dhttp.nonProxyHosts=localhost|127.0.0.1'
+            export TMPDIR="$TRACE_DATA/tmp"
+            exec strace -f -o "$TRACE_DATA/file-write-trace.log" -e trace=open,openat,creat,mkdir,mkdirat,rename,renameat,unlink,unlinkat,rmdir,truncate,chmod,symlink,link \
+              /opt/suwayomi-server-merge/runtime/bin/java \
+              "-Dsuwayomi.tachidesk.config.server.rootDir=$TRACE_DATA" \
+              "-Djava.io.tmpdir=$TRACE_DATA/tmp" "-Duser.home=$TRACE_DATA/home" \
+              "-Djava.util.prefs.userRoot=$TRACE_DATA/java-prefs/user" "-Djava.util.prefs.systemRoot=$TRACE_DATA/java-prefs/system" \
+              -Djava.util.prefs.PreferencesFactory=java.util.prefs.FileSystemPreferencesFactory \
+              -XX:-UsePerfData -jar /opt/suwayomi-server-merge/server.jar
+          ) > "$TRACE_DATA/server.log" 2>&1 &
+          TRACE_PID=$!
+          for _ in $(seq 1 90); do
+            if curl --fail --silent http://127.0.0.1:4567/ >/dev/null; then break; fi
+            if ! kill -0 "$TRACE_PID" 2>/dev/null; then cat "$TRACE_DATA/server.log"; exit 1; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:4567/ >/dev/null
+          TRACE_JAVA_PID="$(pgrep -P "$TRACE_PID" | head -n1)"
+          test -n "$TRACE_JAVA_PID"
+          kill -TERM "$TRACE_JAVA_PID"
+          wait "$TRACE_PID" || true
+          python3 scripts/package/verify-write-trace.py "$TRACE_DATA/file-write-trace.log" "$TRACE_DATA"
+          sudo dpkg --purge suwayomi-server-merge
+          test -d "$DATA_DIR"
+          find package-output -maxdepth 1 -type f -printf '%f %s bytes\n' | sort > package-output/artifact-files.txt
+      - name: Upload deb and verification evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: suwayomi-server-merge-deb-${{ needs.build-inputs.outputs.version }}
+          path: package-output/
+          if-no-files-found: error
+          retention-days: 14
+
+  msi:
+    needs: build-inputs
+    runs-on: windows-2025
+    steps:
+      - name: Checkout packaging scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: fork/claude-continuation-2
+      - name: Download exact package inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: package-inputs-${{ github.sha }}
+          path: package-inputs
+      - name: Set up Java 25 for Windows runtime image
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: zulu
+          java-version: '25'
+      - name: Build Windows runtime image
+        shell: pwsh
+        run: |
+          & "$env:JAVA_HOME\bin\jlink.exe" `
+            --add-modules java.base,java.compiler,java.datatransfer,java.desktop,java.instrument,java.logging,java.management,java.naming,java.prefs,java.scripting,java.se,java.security.jgss,java.security.sasl,java.sql,java.transaction.xa,java.xml,jdk.attach,jdk.crypto.ec,jdk.jdi,jdk.management,jdk.net,jdk.unsupported,jdk.unsupported.desktop,jdk.zipfs,jdk.accessibility `
+            --output package-inputs/runtime `
+            --strip-debug --no-man-pages --no-header-files --compress=2
+      - name: Build unsigned MSI
+        env:
+          VERSION: ${{ needs.build-inputs.outputs.version }}
+          PRODUCT_VERSION: ${{ needs.build-inputs.outputs.product_version }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-Command candle.exe, light.exe, heat.exe | Out-Host
+          ./scripts/package/package-windows.ps1 `
+            -ServerJar "$PWD/package-inputs/server.jar" `
+            -WebUiDist "$PWD/package-inputs/webui" `
+            -RuntimeImage "$PWD/package-inputs/runtime" `
+            -Version "$env:VERSION" `
+            -ProductVersion "$env:PRODUCT_VERSION" `
+            -OutputDir "$PWD/package-output"
+      - name: Install, exercise, and uninstall on the runner
+        env:
+          VERSION: ${{ needs.build-inputs.outputs.version }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Msi = (Resolve-Path "package-output/suwayomi-server-merge-$env:VERSION-x64.msi").Path
+          $InstallLog = Join-Path $env:RUNNER_TEMP 'msi-install.log'
+          $RemoveLog = Join-Path $env:RUNNER_TEMP 'msi-remove.log'
+          $ProcmonDir = Join-Path $env:RUNNER_TEMP 'procmon'
+          $ProcmonZip = Join-Path $env:RUNNER_TEMP 'procmon.zip'
+          New-Item -ItemType Directory -Force -Path $ProcmonDir | Out-Null
+          Invoke-WebRequest 'https://download.sysinternals.com/files/ProcessMonitor.zip' -OutFile $ProcmonZip
+          Expand-Archive $ProcmonZip -DestinationPath $ProcmonDir
+          $Procmon = Join-Path $ProcmonDir 'Procmon64.exe'
+          $ProcmonSignature = Get-AuthenticodeSignature $Procmon
+          if ($ProcmonSignature.Status -ne 'Valid' -or $ProcmonSignature.SignerCertificate.Subject -notlike '*Microsoft*') { throw 'Microsoft Process Monitor signature validation failed' }
+          (Get-Item $Procmon).VersionInfo.ProductVersion | Set-Content package-output/procmon-version.txt
+          $Install = Start-Process msiexec.exe -ArgumentList @('/i', "`"$Msi`"", '/qn', '/norestart', '/l*v', "`"$InstallLog`"") -Wait -PassThru
+          if ($Install.ExitCode -ne 0) { throw "msiexec install exit $($Install.ExitCode)" }
+          $InstallDir = Join-Path $env:ProgramFiles 'Suwayomi Server Merge'
+          $DataDir = Join-Path $env:LOCALAPPDATA 'Suwayomi Merge\data'
+          $ShortcutDir = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Suwayomi Merge'
+          if (!(Test-Path (Join-Path $InstallDir 'runtime\bin\java.exe'))) { throw 'Bundled Java runtime missing' }
+          if (!(Test-Path (Join-Path $ShortcutDir 'Suwayomi Merge.lnk'))) { throw 'Start menu shortcut missing' }
+          New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+          Set-Content (Join-Path $DataDir 'owner-data-sentinel') 'preserve'
+          $Pml = Join-Path $env:RUNNER_TEMP 'server-file-writes.pml'
+          $Csv = Join-Path $env:RUNNER_TEMP 'server-file-writes.csv'
+          $ProcmonStart = Start-Process $Procmon -ArgumentList @('-AcceptEula', '-Quiet', '-Minimized', '-BackingFile', "`"$Pml`"") -PassThru
+          Start-Sleep -Seconds 2
+          $env:SUWAYOMI_NO_BROWSER = '1'
+          $env:JAVA_TOOL_OPTIONS = '-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=9 -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=9 -Dhttp.nonProxyHosts=localhost|127.0.0.1'
+          & (Join-Path $InstallDir 'start.ps1')
+          $Html = Invoke-WebRequest 'http://127.0.0.1:4567/' -UseBasicParsing
+          if ($Html.StatusCode -ne 200) { throw 'Server did not return HTTP 200' }
+          $Query = @{ query = '{ settings { forkStockMode mergeEnabled duplicatesEnabled reindexEnabled doctorEnabled syncYomiEnabled updateMangas autoDownloadNewChapters koreaderSyncStrategyForward koreaderSyncStrategyBackward } }' } | ConvertTo-Json -Compress
+          $Settings = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:4567/api/graphql' -ContentType 'application/json' -Body $Query
+          $Flags = $Settings.data.settings
+          if (!$Flags.forkStockMode -or $Flags.mergeEnabled -or $Flags.duplicatesEnabled -or $Flags.reindexEnabled -or $Flags.doctorEnabled -or $Flags.syncYomiEnabled -or $Flags.updateMangas -or $Flags.autoDownloadNewChapters -or $Flags.koreaderSyncStrategyForward -ne 'DISABLED' -or $Flags.koreaderSyncStrategyBackward -ne 'DISABLED') { throw 'One or more fork master or outbound switches are not safe' }
+          if (!(Test-Path (Join-Path $DataDir 'webUI\index.html'))) { throw 'Fork WebUI was not staged under the data directory' }
+          python ./scripts/package/verify-webui.py http://127.0.0.1:4567 $DataDir
+          if ($LASTEXITCODE -ne 0) { throw 'Served WebUI files did not match the packaged fork WebUI' }
+          $Java = Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" | Where-Object { $_.CommandLine -like '*server.jar*' } | Select-Object -First 1
+          if (!$Java -or $Java.CommandLine -notlike "*$DataDir*" -or $Java.CommandLine -notlike "*-Djava.io.tmpdir=$DataDir*") { throw 'Server process is not confined to the fresh data root configuration' }
+          $ServerPid = [int](Get-Content (Join-Path $DataDir 'server.pid') -Raw)
+          & (Join-Path $InstallDir 'stop.ps1')
+          & $Procmon -Terminate -Quiet
+          $ProcmonStop = Start-Process $Procmon -ArgumentList @('-OpenLog', "`"$Pml`"", '-SaveAs', "`"$Csv`"", '-Quiet') -Wait -PassThru
+          if ($ProcmonStop.ExitCode -ne 0 -or !(Test-Path $Csv)) { throw 'Could not export the Windows file-write trace' }
+          ./scripts/package/verify-windows-writes.ps1 -CsvPath $Csv -DataRoot $DataDir -ProcessId $ServerPid
+          $Remove = Start-Process msiexec.exe -ArgumentList @('/x', "`"$Msi`"", '/qn', '/norestart', '/l*v', "`"$RemoveLog`"") -Wait -PassThru
+          if ($Remove.ExitCode -ne 0) { throw "msiexec uninstall exit $($Remove.ExitCode)" }
+          if (Test-Path $InstallDir) { throw 'Install directory remained after uninstall' }
+          if (!(Test-Path (Join-Path $DataDir 'owner-data-sentinel'))) { throw 'Uninstall removed the data directory' }
+          Get-ChildItem package-output | Select-Object Name,Length | Format-Table -AutoSize
+      - name: Upload MSI and verification evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: suwayomi-server-merge-msi-${{ needs.build-inputs.outputs.version }}
+          path: package-output/
+          if-no-files-found: error
+          retention-days: 14
