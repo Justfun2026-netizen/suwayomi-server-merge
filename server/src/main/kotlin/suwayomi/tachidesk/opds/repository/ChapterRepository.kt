@@ -79,9 +79,16 @@ object ChapterRepository {
                 val finalCondition = conditions.reduceOrNull { acc, op -> acc and op } ?: Op.TRUE
 
                 val baseQuery =
-                    ChapterTable
-                        .select(ChapterTable.columns)
-                        .where(finalCondition)
+                    if (ForkVisibility.isActive()) {
+                        ChapterTable
+                            .join(MangaTable, JoinType.INNER, ChapterTable.manga, MangaTable.id)
+                            .select(ChapterTable.columns)
+                            .where { finalCondition and ForkVisibility.opds(MangaTable.id eq mangaId) }
+                    } else {
+                        ChapterTable
+                            .select(ChapterTable.columns)
+                            .where(finalCondition)
+                    }
 
                 val totalCount = baseQuery.count()
 
@@ -217,7 +224,7 @@ object ChapterRepository {
             val query =
                 ChapterTable
                     .join(MangaTable, JoinType.INNER, ChapterTable.manga, MangaTable.id)
-                    .join(SourceTable, JoinType.INNER, MangaTable.sourceReference, SourceTable.id)
+                    .join(SourceTable, ForkVisibility.opdsSourceJoinType(), MangaTable.sourceReference, SourceTable.id)
                     .select(
                         ChapterTable.columns + MangaTable.title + MangaTable.author + MangaTable.thumbnail_url + MangaTable.id +
                             SourceTable.lang,
@@ -252,7 +259,7 @@ object ChapterRepository {
                         mangaTitle = it[MangaTable.title],
                         mangaAuthor = it[MangaTable.author],
                         mangaId = mId,
-                        mangaSourceLang = it[SourceTable.lang],
+                        mangaSourceLang = it.getOrNull(SourceTable.lang) ?: "other",
                         mangaThumbnailUrl = it[MangaTable.thumbnail_url],
                         mangaTotalChapters = chapterCounts[mId] ?: 0L,
                     )
@@ -265,11 +272,11 @@ object ChapterRepository {
             val query =
                 ChapterTable
                     .join(MangaTable, JoinType.INNER, ChapterTable.manga, MangaTable.id)
-                    .join(SourceTable, JoinType.INNER, MangaTable.sourceReference, SourceTable.id)
+                    .join(SourceTable, ForkVisibility.opdsSourceJoinType(), MangaTable.sourceReference, SourceTable.id)
                     .select(
                         ChapterTable.columns + MangaTable.title + MangaTable.author + MangaTable.thumbnail_url + MangaTable.id +
                             SourceTable.lang,
-                    ).where { ChapterTable.lastReadAt greater 0L }
+                    ).where { ForkVisibility.opds(ChapterTable.lastReadAt greater 0L) }
 
             val totalCount = query.count()
 
@@ -300,7 +307,7 @@ object ChapterRepository {
                         mangaTitle = it[MangaTable.title],
                         mangaAuthor = it[MangaTable.author],
                         mangaId = mId,
-                        mangaSourceLang = it[SourceTable.lang],
+                        mangaSourceLang = it.getOrNull(SourceTable.lang) ?: "other",
                         mangaThumbnailUrl = it[MangaTable.thumbnail_url],
                         mangaTotalChapters = chapterCounts[mId] ?: 0L,
                     )

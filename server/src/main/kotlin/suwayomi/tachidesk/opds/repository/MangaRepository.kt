@@ -22,6 +22,7 @@ import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import suwayomi.tachidesk.fork.lifecycle.ForkVisibility
+import suwayomi.tachidesk.fork.merge.ForkMergedSource
 import suwayomi.tachidesk.manga.impl.MangaList.insertOrUpdate
 import suwayomi.tachidesk.manga.impl.util.source.GetSource
 import suwayomi.tachidesk.manga.model.dataclass.toGenreList
@@ -61,7 +62,15 @@ fun Query.applyOpdsMangaFilter(
         criteria.statusId?.let { andWhere { MangaTable.status eq it } }
     }
     if (excludeField != "lang_code") {
-        criteria.langCode?.let { andWhere { SourceTable.lang eq it } }
+        criteria.langCode?.let { langCode ->
+            andWhere {
+                if (ForkVisibility.isActive() && langCode == "other") {
+                    (SourceTable.lang eq langCode) or (MangaTable.sourceReference eq ForkMergedSource.ID)
+                } else {
+                    SourceTable.lang eq langCode
+                }
+            }
+        }
     }
     if (excludeField != "genre") {
         criteria.genre?.let { genre ->
@@ -115,20 +124,29 @@ object MangaRepository {
      * @return The mapped [OpdsMangaAcqEntry].
      */
     private fun ResultRow.toOpdsMangaAcqEntry(): OpdsMangaAcqEntry =
-        OpdsMangaAcqEntry(
-            id = this[MangaTable.id].value,
-            title = this[MangaTable.title],
-            author = this[MangaTable.author],
-            genres = this[MangaTable.genre].toGenreList(),
-            description = this[MangaTable.description],
-            thumbnailUrl = this[MangaTable.thumbnail_url],
-            sourceLang = this[SourceTable.lang],
-            inLibrary = this[MangaTable.inLibrary],
-            status = this[MangaTable.status],
-            sourceName = formatSourceName(this[SourceTable.name], this[SourceTable.lang]),
-            lastFetchedAt = this[MangaTable.lastFetchedAt],
-            url = this[MangaTable.realUrl],
-        )
+        run {
+            val sourceLang = getOrNull(SourceTable.lang) ?: "other"
+            val sourceName =
+                if (this[MangaTable.sourceReference] == ForkMergedSource.ID) {
+                    ForkMergedSource.NAME
+                } else {
+                    formatSourceName(this[SourceTable.name], sourceLang)
+                }
+            OpdsMangaAcqEntry(
+                id = this[MangaTable.id].value,
+                title = this[MangaTable.title],
+                author = this[MangaTable.author],
+                genres = this[MangaTable.genre].toGenreList(),
+                description = this[MangaTable.description],
+                thumbnailUrl = this[MangaTable.thumbnail_url],
+                sourceLang = sourceLang,
+                inLibrary = this[MangaTable.inLibrary],
+                status = this[MangaTable.status],
+                sourceName = sourceName,
+                lastFetchedAt = this[MangaTable.lastFetchedAt],
+                url = this[MangaTable.realUrl],
+            )
+        }
 
     /**
      * Centralized function to retrieve paginated, sorted, and filtered manga from the library.
@@ -151,7 +169,7 @@ object MangaRepository {
             // Base query with necessary joins for filtering and sorting
             var baseJoin =
                 MangaTable
-                    .join(SourceTable, JoinType.INNER, MangaTable.sourceReference, SourceTable.id)
+                    .join(SourceTable, ForkVisibility.opdsSourceJoinType(), MangaTable.sourceReference, SourceTable.id)
                     .join(ChapterTable, JoinType.LEFT, MangaTable.id, ChapterTable.manga)
 
             if (criteria.categoryId != null) {
@@ -244,7 +262,7 @@ object MangaRepository {
         val mangaEntries =
             transaction {
                 MangaTable
-                    .join(SourceTable, JoinType.INNER, MangaTable.sourceReference, SourceTable.id)
+                    .join(SourceTable, ForkVisibility.opdsSourceJoinType(), MangaTable.sourceReference, SourceTable.id)
                     .select(MangaTable.columns + SourceTable.name + SourceTable.lang)
                     .where { MangaTable.id inList mangaIds }
                     .map { it.toOpdsMangaAcqEntry() }
@@ -282,7 +300,7 @@ object MangaRepository {
 
             val query =
                 MangaTable
-                    .join(SourceTable, JoinType.INNER, MangaTable.sourceReference, SourceTable.id)
+                    .join(SourceTable, ForkVisibility.opdsSourceJoinType(), MangaTable.sourceReference, SourceTable.id)
                     .select(MangaTable.columns + SourceTable.name + SourceTable.lang)
                     .where(finalCondition)
                     .groupBy(MangaTable.id, SourceTable.name, SourceTable.lang)
@@ -306,7 +324,7 @@ object MangaRepository {
             val chapterCount = ChapterTable.select(ChapterTable.id).where { ChapterTable.manga eq mangaId }.count()
             MangaTable
                 .select(MangaTable.id, MangaTable.title, MangaTable.thumbnail_url, MangaTable.author)
-                .where { MangaTable.id eq mangaId }
+                .where { ForkVisibility.opds(MangaTable.id eq mangaId) }
                 .firstOrNull()
                 ?.let {
                     OpdsMangaDetails(
@@ -353,7 +371,7 @@ object MangaRepository {
         transaction {
             var baseJoin =
                 MangaTable
-                    .join(SourceTable, JoinType.INNER, MangaTable.sourceReference, SourceTable.id)
+                    .join(SourceTable, ForkVisibility.opdsSourceJoinType(), MangaTable.sourceReference, SourceTable.id)
 
             if (activeFilters.categoryId != null) {
                 baseJoin = baseJoin.join(CategoryMangaTable, JoinType.LEFT, MangaTable.id, CategoryMangaTable.manga)

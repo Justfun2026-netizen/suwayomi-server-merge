@@ -9,6 +9,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import suwayomi.tachidesk.fork.lifecycle.ForkVisibility
+import suwayomi.tachidesk.fork.merge.ForkMergedSource
 import suwayomi.tachidesk.i18n.MR
 import suwayomi.tachidesk.manga.impl.extension.Extension
 import suwayomi.tachidesk.manga.model.table.CategoryMangaTable
@@ -167,9 +168,15 @@ object NavigationRepository {
             val mangaCount = MangaTable.id.countDistinct().alias("manga_count")
 
             var baseJoin =
-                SourceTable
-                    .join(MangaTable, JoinType.INNER, SourceTable.id, MangaTable.sourceReference)
-                    .join(ExtensionTable, JoinType.LEFT, onColumn = SourceTable.extension, otherColumn = ExtensionTable.id)
+                if (ForkVisibility.isActive()) {
+                    MangaTable
+                        .join(SourceTable, ForkVisibility.opdsSourceJoinType(), MangaTable.sourceReference, SourceTable.id)
+                        .join(ExtensionTable, JoinType.LEFT, onColumn = SourceTable.extension, otherColumn = ExtensionTable.id)
+                } else {
+                    SourceTable
+                        .join(MangaTable, JoinType.INNER, SourceTable.id, MangaTable.sourceReference)
+                        .join(ExtensionTable, JoinType.LEFT, onColumn = SourceTable.extension, otherColumn = ExtensionTable.id)
+                }
 
             if (activeFilters.categoryId != null) {
                 baseJoin = baseJoin.join(CategoryMangaTable, JoinType.LEFT, MangaTable.id, CategoryMangaTable.manga)
@@ -177,13 +184,13 @@ object NavigationRepository {
 
             val query =
                 baseJoin
-                    .select(SourceTable.id, SourceTable.name, SourceTable.lang, ExtensionTable.pkgName, mangaCount)
+                    .select(MangaTable.sourceReference, SourceTable.name, SourceTable.lang, ExtensionTable.pkgName, mangaCount)
                     .where { ForkVisibility.opds(MangaTable.inLibrary eq true) }
 
             query.applyOpdsMangaFilter(activeFilters, excludeField = "source_id")
 
             query
-                .groupBy(SourceTable.id, SourceTable.name, SourceTable.lang, ExtensionTable.pkgName)
+                .groupBy(MangaTable.sourceReference, SourceTable.name, SourceTable.lang, ExtensionTable.pkgName)
                 .orderBy(SourceTable.name to SortOrder.ASC)
 
             val totalCount = query.count()
@@ -197,9 +204,19 @@ object NavigationRepository {
             val sources =
                 query.map {
                     OpdsSourceNavEntry(
-                        id = it[SourceTable.id].value,
-                        name = formatSourceName(it[SourceTable.name], it[SourceTable.lang]),
-                        iconUrl = it[ExtensionTable.pkgName].let { pkgName -> Extension.proxyExtensionIconUrl(pkgName) },
+                        id = it[MangaTable.sourceReference],
+                        name =
+                            if (it[MangaTable.sourceReference] == ForkMergedSource.ID) {
+                                ForkMergedSource.NAME
+                            } else {
+                                formatSourceName(it[SourceTable.name], it[SourceTable.lang])
+                            },
+                        iconUrl =
+                            if (it[MangaTable.sourceReference] == ForkMergedSource.ID) {
+                                null
+                            } else {
+                                it[ExtensionTable.pkgName].let { pkgName -> Extension.proxyExtensionIconUrl(pkgName) }
+                            },
                         mangaCount = it[mangaCount],
                     )
                 }
@@ -207,17 +224,22 @@ object NavigationRepository {
         }
 
     fun getSourceDetails(sourceId: Long): Pair<String, String?>? =
-        transaction {
-            SourceTable
-                .join(ExtensionTable, JoinType.LEFT, onColumn = SourceTable.extension, otherColumn = ExtensionTable.id)
-                .select(SourceTable.name, SourceTable.lang, ExtensionTable.pkgName)
-                .where { SourceTable.id eq sourceId }
-                .firstOrNull()
-                ?.let {
-                    val name = formatSourceName(it[SourceTable.name], it[SourceTable.lang])
-                    val icon = Extension.proxyExtensionIconUrl(it[ExtensionTable.pkgName])
-                    Pair(name, icon)
+        if (sourceId == ForkMergedSource.ID && ForkVisibility.isActive()) {
+            Pair(ForkMergedSource.NAME, null)
+        } else {
+            transaction {
+                SourceTable
+                    .join(ExtensionTable, JoinType.LEFT, onColumn = SourceTable.extension, otherColumn = ExtensionTable.id)
+                    .select(SourceTable.name, SourceTable.lang, ExtensionTable.pkgName)
+                    .where { SourceTable.id eq sourceId }
+                    .firstOrNull()
+                    ?.let {
+                        val name = formatSourceName(it[SourceTable.name], it[SourceTable.lang])
+                        val icon = Extension.proxyExtensionIconUrl(it[ExtensionTable.pkgName])
+                        Pair(name, icon)
+                    }
                 }
+            }
         }
 
     fun getCategories(
@@ -231,7 +253,7 @@ object NavigationRepository {
                 CategoryTable
                     .join(CategoryMangaTable, JoinType.INNER, CategoryTable.id, CategoryMangaTable.category)
                     .join(MangaTable, JoinType.INNER, CategoryMangaTable.manga, MangaTable.id)
-                    .join(SourceTable, JoinType.INNER, MangaTable.sourceReference, SourceTable.id)
+                    .join(SourceTable, ForkVisibility.opdsSourceJoinType(), MangaTable.sourceReference, SourceTable.id)
                     .select(CategoryTable.id, CategoryTable.name, mangaCount)
                     .where { ForkVisibility.opds(MangaTable.inLibrary eq true) }
 
@@ -268,7 +290,7 @@ object NavigationRepository {
         transaction {
             var baseJoin =
                 MangaTable
-                    .join(SourceTable, JoinType.INNER, MangaTable.sourceReference, SourceTable.id)
+                    .join(SourceTable, ForkVisibility.opdsSourceJoinType(), MangaTable.sourceReference, SourceTable.id)
             if (activeFilters.categoryId != null) {
                 baseJoin = baseJoin.join(CategoryMangaTable, JoinType.LEFT, MangaTable.id, CategoryMangaTable.manga)
             }
@@ -332,7 +354,7 @@ object NavigationRepository {
 
                 var baseJoin =
                     MangaTable
-                        .join(SourceTable, JoinType.INNER, MangaTable.sourceReference, SourceTable.id)
+                        .join(SourceTable, ForkVisibility.opdsSourceJoinType(), MangaTable.sourceReference, SourceTable.id)
                 if (activeFilters.categoryId != null) {
                     baseJoin = baseJoin.join(CategoryMangaTable, JoinType.LEFT, MangaTable.id, CategoryMangaTable.manga)
                 }
@@ -383,8 +405,11 @@ object NavigationRepository {
             val mangaCount = MangaTable.id.countDistinct().alias("manga_count")
 
             var baseJoin =
-                SourceTable
-                    .join(MangaTable, JoinType.INNER, SourceTable.id, MangaTable.sourceReference)
+                if (ForkVisibility.isActive()) {
+                    MangaTable.join(SourceTable, ForkVisibility.opdsSourceJoinType(), MangaTable.sourceReference, SourceTable.id)
+                } else {
+                    SourceTable.join(MangaTable, JoinType.INNER, SourceTable.id, MangaTable.sourceReference)
+                }
             if (activeFilters.categoryId != null) {
                 baseJoin = baseJoin.join(CategoryMangaTable, JoinType.LEFT, MangaTable.id, CategoryMangaTable.manga)
             }
@@ -410,7 +435,7 @@ object NavigationRepository {
 
             val languages =
                 query.map {
-                    val langCode = it[SourceTable.lang]
+                    val langCode = it.getOrNull(SourceTable.lang) ?: "other"
                     OpdsLanguageNavEntry(
                         id = langCode,
                         title =

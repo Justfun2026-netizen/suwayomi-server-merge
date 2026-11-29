@@ -8,6 +8,7 @@
 
 package suwayomi.tachidesk.fork.lifecycle
 
+import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -24,8 +25,10 @@ import suwayomi.tachidesk.fork.ForkFeatureAvailability
 import suwayomi.tachidesk.fork.ForkGate
 import suwayomi.tachidesk.fork.database.ForkMangaLifecycleTable
 import suwayomi.tachidesk.fork.journal.LifecycleRowSnapshot
+import suwayomi.tachidesk.graphql.types.MergeOpdsVisibility
 import suwayomi.tachidesk.manga.model.table.MangaTable
 import suwayomi.tachidesk.server.database.dbTransaction
+import suwayomi.tachidesk.server.serverConfig
 
 /**
  * R1: the ONLY writer of `fork_manga_lifecycle`. A missing row means ACTIVE.
@@ -163,18 +166,25 @@ object ForkVisibility {
         return query.andWhere { op }
     }
 
+    /** OPDS can include virtual manga only while merge features are active (they have no source-table row). */
+    fun opdsSourceJoinType(): JoinType = if (isActive()) JoinType.LEFT else JoinType.INNER
+
     /**
-     * OPDS: hides trashed manga only. Merged manga have no `source` table row and the OPDS queries inner-join
-     * `source`, so hiding merge sources here would remove the series from OPDS entirely. Setting 1053
-     * (MERGED_ONLY) therefore cannot be honored yet; see NOTES.md (open gap).
+     * `MERGED_ONLY` hides original manga consumed by a merge; `BOTH` keeps those source manga visible alongside
+     * the virtual merged manga. Trashed manga stay hidden in either mode.
      */
     fun opds(base: Op<Boolean>): Op<Boolean> {
         if (!isActive()) return base
+        val excludedStates =
+            when (serverConfig.mergeOpdsVisibility.value) {
+                MergeOpdsVisibility.MERGED_ONLY -> hiddenStates
+                MergeOpdsVisibility.BOTH -> listOf(LifecycleState.SOFT_REMOVED.name)
+            }
         return base and (
             MangaTable.id notInSubQuery
                 ForkMangaLifecycleTable
                     .select(ForkMangaLifecycleTable.mangaId)
-                    .where { ForkMangaLifecycleTable.state eq LifecycleState.SOFT_REMOVED.name }
+                    .where { ForkMangaLifecycleTable.state inList excludedStates }
         )
     }
 
