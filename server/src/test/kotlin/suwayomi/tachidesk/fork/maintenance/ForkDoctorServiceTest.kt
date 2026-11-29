@@ -14,6 +14,7 @@ import suwayomi.tachidesk.fork.lifecycle.LifecycleState
 import suwayomi.tachidesk.fork.merge.CreateMergeRequest
 import suwayomi.tachidesk.fork.merge.ForkMergeService
 import suwayomi.tachidesk.fork.merge.MergeMode
+import suwayomi.tachidesk.graphql.types.DoctorSchedule
 import suwayomi.tachidesk.graphql.types.ReindexAdoptMode
 import suwayomi.tachidesk.manga.impl.util.getChapterCbzPath
 import suwayomi.tachidesk.manga.impl.util.getMangaDownloadDir
@@ -24,6 +25,7 @@ import suwayomi.tachidesk.test.captureStateSnapshot
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
+import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -66,6 +68,32 @@ class ForkDoctorServiceTest : ApplicationTest() {
         assertEquals(2, repaired.repaired)
         assertEquals(LifecycleState.ACTIVE, ForkLifecycleStore.stateOf(orphanHidden))
         assertEquals(0, doctor.run(dryRun = false).issues.size, "second repair finds nothing")
+    }
+
+    @Test
+    fun `scheduled doctor runs as a dry report without repairing seeded lifecycle defects`() {
+        val orphanHidden = ForkTestFixtures.manga("Scheduled doctor hidden orphan")
+        ForkLifecycleStore.set(orphanHidden, LifecycleState.HIDDEN_BY_MERGE, "stale", null)
+        var wasRun = false
+        var report: DoctorReport? = null
+
+        ForkScheduler.runDoctorIfDue(DoctorSchedule.DAILY, LocalDate.of(2026, 11, 29)) {
+            wasRun = true
+            report = doctor.run(dryRun = true)
+        }
+
+        assertTrue(wasRun)
+        assertTrue(requireNotNull(report).dryRun)
+        assertTrue(report!!.issues.any { it.code == DoctorIssueCode.FD003_HIDDEN_WITHOUT_OWNER })
+        assertEquals(LifecycleState.HIDDEN_BY_MERGE, ForkLifecycleStore.stateOf(orphanHidden))
+
+        var ranOnWrongDay = false
+        ForkScheduler.runDoctorIfDue(DoctorSchedule.WEEKLY, LocalDate.of(2026, 11, 29)) { ranOnWrongDay = true }
+        ForkScheduler.runDoctorIfDue(DoctorSchedule.OFF, LocalDate.of(2026, 11, 30)) { ranOnWrongDay = true }
+        assertFalse(ranOnWrongDay)
+        var ranOnMonday = false
+        ForkScheduler.runDoctorIfDue(DoctorSchedule.WEEKLY, LocalDate.of(2026, 11, 30)) { ranOnMonday = true }
+        assertTrue(ranOnMonday)
     }
 
     @Test

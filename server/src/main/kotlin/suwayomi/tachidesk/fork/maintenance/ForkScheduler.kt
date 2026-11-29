@@ -39,10 +39,7 @@ object ForkScheduler {
             .onFailure { logger.warn(it) { "Fork trash retention purge failed" } }
 
         if (ForkFeatureAvailability.isEnabled(ForkFeatureAvailability.Feature.DOCTOR)) {
-            val schedule = serverConfig.doctorSchedule.value
-            val weeklyDue = schedule == DoctorSchedule.WEEKLY && LocalDate.now().dayOfWeek == DayOfWeek.MONDAY
-            val due = schedule == DoctorSchedule.DAILY || weeklyDue
-            if (due) {
+            runDoctorIfDue(serverConfig.doctorSchedule.value, LocalDate.now()) {
                 runCatching { ForkDoctorService.default.run(dryRun = true) }
                     .onFailure { logger.warn(it) { "Scheduled doctor run failed" } }
             }
@@ -53,5 +50,14 @@ object ForkScheduler {
             runCatching { ForkDuplicateService.default.refreshSignatures() }
                 .onFailure { logger.warn(it) { "Duplicate signature refresh failed" } }
         }
+    }
+
+    internal fun runDoctorIfDue(
+        schedule: DoctorSchedule,
+        date: LocalDate,
+        run: () -> Unit,
+    ) {
+        val weeklyDue = schedule == DoctorSchedule.WEEKLY && date.dayOfWeek == DayOfWeek.MONDAY
+        if (schedule == DoctorSchedule.DAILY || weeklyDue) run()
     }
 }
