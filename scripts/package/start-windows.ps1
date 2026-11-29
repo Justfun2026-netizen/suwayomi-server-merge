@@ -45,7 +45,7 @@ $Java = Join-Path $InstallDir 'runtime\bin\java.exe'
 $Jar = Join-Path $InstallDir 'server.jar'
 $Log = Join-Path $DataDir 'logs\server.log'
 $ErrorLog = Join-Path $DataDir 'logs\server-error.log'
-$JvmArgs = "`"-Dsuwayomi.tachidesk.config.server.rootDir=$DataDir`" `"-Djava.io.tmpdir=$(Join-Path $DataDir 'tmp')`" `"-Duser.home=$(Join-Path $DataDir 'home')`" `"-Djava.util.prefs.userRoot=$DataDir/java-prefs/user`" `"-Djava.util.prefs.systemRoot=$DataDir/java-prefs/system`" -Djava.util.prefs.PreferencesFactory=java.util.prefs.FileSystemPreferencesFactory -XX:-UsePerfData -jar `"$Jar`""
+$JvmArgs = "`"-Dsuwayomi.tachidesk.config.server.rootDir=$DataDir`" `"-Djava.io.tmpdir=$(Join-Path $DataDir 'tmp')`" `"-Duser.home=$(Join-Path $DataDir 'home')`" `"-Djava.util.prefs.userRoot=$DataDir/java-prefs/user`" `"-Djava.util.prefs.systemRoot=$DataDir/java-prefs/system`" -XX:-UsePerfData -jar `"$Jar`""
 $Process = Start-Process -FilePath $Java -ArgumentList $JvmArgs -WorkingDirectory $DataDir -PassThru -RedirectStandardOutput $Log -RedirectStandardError $ErrorLog
 Set-Content -Path (Join-Path $DataDir 'server.pid') -Value $Process.Id -NoNewline
 $Ready = $false
