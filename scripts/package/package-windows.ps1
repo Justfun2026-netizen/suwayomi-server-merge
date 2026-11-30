@@ -75,7 +75,7 @@ $Harvest = Join-Path $env:RUNNER_TEMP 'suwayomi-merge-files.wxs'
         <RegistryValue Root="HKLM" Key="Software\SuwayomiMerge\Installer" Name="installed" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
-    <CustomAction Id="StopServerOnUninstall" Directory="SystemFolder" ExeCommand="wscript.exe //B //NoLogo &quot;[INSTALLDIR]stop.vbs&quot;" Execute="deferred" Return="check" />
+    <CustomAction Id="StopServerOnUninstall" Directory="INSTALLDIR" ExeCommand="&quot;[SystemFolder]wscript.exe&quot; //B //NoLogo &quot;[INSTALLDIR]stop.vbs&quot;" Execute="deferred" Return="check" />
     <InstallExecuteSequence>
       <Custom Action="StopServerOnUninstall" Before="RemoveFiles">REMOVE=&quot;ALL&quot;</Custom>
     </InstallExecuteSequence>
