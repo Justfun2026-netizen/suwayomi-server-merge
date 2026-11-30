@@ -8,8 +8,11 @@
   MSI uninstall stop action.
 - KCEF default remains unchanged. The owner-observed first-start download is
   approximately 589 MB; test profiles alone may set `kcefEnabled = false`.
-- Exact-SHA CI, package download/checksum, and Windows owner-machine verification
-  are pending. Do not describe the launcher as verified until those results are
-  added to `STATUS.md`.
+- **MSI testing rule:** the automated workflow is package-only and must never
+  install, launch, or uninstall an MSI. Runtime tests are manual and performed
+  by the owner. Do not describe launcher runtime behavior as verified based on
+  package-build success.
+- Exact-SHA CI and package download/checksum evidence are pending; record them
+  in `STATUS.md` when available.
 - The separate workspace repository's dirty `main` branch is not part of this
   packaging change and must remain untouched.

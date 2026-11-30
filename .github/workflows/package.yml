@@ -320,23 +320,13 @@ jobs:
             -ProductVersion "$env:PRODUCT_VERSION" `
           -PackageInfo "$PWD/package-inputs/package-info.txt" `
             -OutputDir "$PWD/package-output"
-      - name: Install and verify Windows shortcuts, windows, and uninstall
+      - name: Record MSI package-only policy
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $msi = Get-ChildItem package-output -Filter '*.msi' | Select-Object -First 1
-          if (!$msi) { throw 'Package build did not produce an MSI.' }
-          ./scripts/package/verify-windows-launch.ps1 -MsiPath $msi.FullName -EvidenceDir "$PWD/package-output/windows-verification"
-      - name: Record Windows verification summary
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          '## Windows package verification' | Add-Content $env:GITHUB_STEP_SUMMARY
-          '' | Add-Content $env:GITHUB_STEP_SUMMARY
-          Get-Content package-output/windows-verification/windows-verification.txt | Add-Content $env:GITHUB_STEP_SUMMARY
+          '## Windows MSI package-only workflow' | Add-Content $env:GITHUB_STEP_SUMMARY
+          'This workflow builds and hashes the MSI; it does not install, launch, or uninstall it. MSI runtime testing is performed manually by the owner.' | Add-Content $env:GITHUB_STEP_SUMMARY
           Get-ChildItem package-output | Select-Object Name,Length | Format-Table -AutoSize
-      - name: Upload MSI and verification evidence
-        if: always()
+      - name: Upload MSI artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: suwayomi-server-merge-msi-${{ needs.build-inputs.outputs.version }}-${{ needs.build-inputs.outputs.server_sha }}

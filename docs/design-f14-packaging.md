@@ -18,7 +18,7 @@ open-browser-on-start setting so the launcher is the only URL opener. Existing
 configs are not rewritten. The Stop shortcut and uninstall action use the PID
 file and verify the executable and JAR paths before stopping anything.
 
-Verification is pending until package CI and the owner-machine MSI tests finish.
-The planned checks include 100 ms top-level-window sampling for 15 seconds,
-single-instance Start, Stop, uninstall while running, and preservation of the
-isolated test data. Default-browser interaction is owner-machine-only.
+MSI automation is package-only: CI builds the MSI and its SHA-256 file, but
+never installs, launches, or uninstalls it. MSI runtime checks are manual and
+performed by the owner. Therefore build success alone does not verify launcher
+runtime behavior. Default-browser interaction is also owner-machine-only.

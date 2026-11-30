@@ -25,7 +25,7 @@ the default first start downloaded approximately 589 MB of KCEF files. This is
 upstream behavior and remains an explicit owner decision; isolated test profiles
 may set `kcefEnabled = false` before their first start to avoid that download.
 
-**Verification status:** the launcher and MSI checks are being added to the
-Windows package workflow. Owner-machine Start-menu, default-browser, screenshot,
-and uninstall results will be recorded here only after that exact MSI has been
-tested; this paragraph is not a claim that those checks have passed.
+**MSI testing policy:** automation builds and hashes the MSI artifact only. It
+must never install, launch, or uninstall an MSI; all MSI runtime testing is
+manual and performed by the owner. Build success is not evidence that the
+installed launcher behavior has passed runtime checks.
