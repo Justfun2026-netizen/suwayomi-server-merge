@@ -21,11 +21,17 @@ function Show-StartupError([string]$Message) {
 }
 
 function Test-ServerReady {
+    $client = New-Object Net.Sockets.TcpClient
     try {
-        $response = Invoke-WebRequest -Uri $Uri -UseBasicParsing -TimeoutSec 2
+        $pending = $client.BeginConnect('127.0.0.1', 4567, $null, $null)
+        if (!$pending.AsyncWaitHandle.WaitOne(500)) { return $false }
+        $client.EndConnect($pending)
+        $response = Invoke-WebRequest -Uri $Uri -UseBasicParsing -TimeoutSec 1
         return $response.StatusCode -eq 200
     } catch {
         return $false
+    } finally {
+        $client.Close()
     }
 }
 
@@ -73,18 +79,19 @@ server {
     $Java = Join-Path $InstallDir 'runtime\bin\javaw.exe'
     $Jar = Join-Path $InstallDir 'server.jar'
     if (!(Test-Path $Java) -or !(Test-Path $Jar)) { throw "Packaged Java runtime or server JAR is missing under $InstallDir" }
-    $JvmArgs = "`"-Dsuwayomi.tachidesk.config.server.rootDir=$DataDir`" `"-Djava.io.tmpdir=$(Join-Path $DataDir 'tmp')`" `"-Duser.home=$(Join-Path $DataDir 'home')`" `"-Djava.util.prefs.userRoot=$DataDir/java-prefs/user`" `"-Djava.util.prefs.systemRoot=$DataDir/java-prefs/system`" -Djava.util.prefs.PreferencesFactory=java.util.prefs.FileSystemPreferencesFactory -XX:-UsePerfData -jar `"$Jar`""
+    $JvmArgs = "`"-Dsuwayomi.tachidesk.config.server.rootDir=$DataDir`" `"-Djava.io.tmpdir=$(Join-Path $DataDir 'tmp')`" `"-Duser.home=$(Join-Path $DataDir 'home')`" `"-Djava.util.prefs.userRoot=$DataDir/java-prefs/user`" `"-Djava.util.prefs.systemRoot=$DataDir/java-prefs/system`" -XX:-UsePerfData -jar `"$Jar`""
     $ServerProcess = Start-Process -FilePath $Java -ArgumentList $JvmArgs -WorkingDirectory $DataDir -PassThru -RedirectStandardOutput $Log -RedirectStandardError $ErrorLog
     Set-Content -Path $PidFile -Value $ServerProcess.Id -NoNewline
 
     $Ready = $false
-    for ($i = 0; $i -lt 60; $i++) {
+    $ReadyDeadline = [DateTime]::UtcNow.AddSeconds(60)
+    while ([DateTime]::UtcNow -lt $ReadyDeadline) {
         if (Test-ServerReady) { $Ready = $true; break }
         $ServerProcess.Refresh()
         if ($ServerProcess.HasExited) {
             throw "Server exited with code $($ServerProcess.ExitCode). Logs: $Log and $ErrorLog"
         }
-        Start-Sleep -Seconds 1
+        Start-Sleep -Milliseconds 250
     }
     if (!$Ready) { throw "Server did not answer HTTP 200 within 60 seconds. Logs: $Log and $ErrorLog" }
     if ($env:SUWAYOMI_NO_BROWSER -ne '1') { Start-Process $Uri }

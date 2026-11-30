@@ -36,11 +36,19 @@ function Get-PackagedJava {
     @(Get-CimInstance Win32_Process -Filter "Name = 'javaw.exe'" | Where-Object { $_.ExecutablePath -like "$InstallDir\runtime\bin\javaw.exe" })
 }
 function Wait-Server([bool]$Ready) {
-    for ($n = 0; $n -lt 160; $n++) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(80)
+    while ([DateTime]::UtcNow -lt $deadline) {
         $isReady = $false
-        try { $isReady = (Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:4567' -TimeoutSec 2).StatusCode -eq 200 } catch { }
+        $client = New-Object Net.Sockets.TcpClient
+        try {
+            $pending = $client.BeginConnect('127.0.0.1', 4567, $null, $null)
+            if ($pending.AsyncWaitHandle.WaitOne(500)) {
+                $client.EndConnect($pending)
+                $isReady = (Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:4567' -TimeoutSec 1).StatusCode -eq 200
+            }
+        } catch { } finally { $client.Close() }
         if ($isReady -eq $Ready) { return }
-        Start-Sleep -Milliseconds 500
+        Start-Sleep -Milliseconds 250
     }
     $details = [Collections.Generic.List[string]]::new()
     foreach ($logName in @('server.log', 'server-error.log', 'launcher-error.log')) {
