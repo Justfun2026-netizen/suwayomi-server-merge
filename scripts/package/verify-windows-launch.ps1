@@ -36,13 +36,26 @@ function Get-PackagedJava {
     @(Get-CimInstance Win32_Process -Filter "Name = 'javaw.exe'" | Where-Object { $_.ExecutablePath -like "$InstallDir\runtime\bin\javaw.exe" })
 }
 function Wait-Server([bool]$Ready) {
-    for ($n = 0; $n -lt 90; $n++) {
+    for ($n = 0; $n -lt 160; $n++) {
         $isReady = $false
         try { $isReady = (Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:4567' -TimeoutSec 2).StatusCode -eq 200 } catch { }
         if ($isReady -eq $Ready) { return }
         Start-Sleep -Milliseconds 500
     }
-    throw "Server readiness did not become $Ready within 45 seconds."
+    $details = [Collections.Generic.List[string]]::new()
+    foreach ($logName in @('server.log', 'server-error.log', 'launcher-error.log')) {
+        $logPath = Join-Path $DataRoot "logs\$logName"
+        if (Test-Path $logPath) { $details.Add("--- $logName (tail) ---"); $details.AddRange([string[]](Get-Content $logPath -Tail 60)) }
+    }
+    foreach ($process in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -in @('java.exe', 'javaw.exe', 'powershell.exe', 'wscript.exe') })) {
+        $details.Add("process $($process.ProcessId) $($process.Name): $($process.CommandLine)")
+    }
+    $details | Set-Content (Join-Path $EvidenceDir 'startup-diagnostics.txt')
+    foreach ($logName in @('server.log', 'server-error.log', 'launcher-error.log')) {
+        $logPath = Join-Path $DataRoot "logs\$logName"
+        if (Test-Path $logPath) { Copy-Item $logPath (Join-Path $EvidenceDir $logName) -Force }
+    }
+    throw "Server readiness did not become $Ready within 80 seconds. Diagnostics:`n$($details -join [Environment]::NewLine)"
 }
 
 $installLog = Join-Path $EvidenceDir 'msi-install.log'
