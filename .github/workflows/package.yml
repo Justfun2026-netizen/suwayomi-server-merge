@@ -104,6 +104,7 @@ jobs:
           repository: Justfun2026-netizen/suwayomi-webui-merge
           ref: ${{ steps.webui-check.outputs.webui_sha }}
           path: webui-source
+          fetch-depth: 0
       - name: Set up Node and pnpm
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
@@ -116,6 +117,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
+          echo "r$(git rev-list HEAD --count)" > build/revision
       - name: Set up Java 25 and Gradle cache
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
