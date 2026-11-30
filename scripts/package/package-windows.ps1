@@ -28,6 +28,8 @@ $ShaProvider.Dispose()
 Set-Content -Path (Join-Path $Stage 'webui.sha256') -Value $WebUiHash -NoNewline
 Copy-Item (Join-Path $PSScriptRoot 'start-windows.ps1') (Join-Path $Stage 'start.ps1')
 Copy-Item (Join-Path $PSScriptRoot 'stop-windows.ps1') (Join-Path $Stage 'stop.ps1')
+Copy-Item (Join-Path $PSScriptRoot 'start-windows.vbs') (Join-Path $Stage 'start.vbs')
+Copy-Item (Join-Path $PSScriptRoot 'stop-windows.vbs') (Join-Path $Stage 'stop.vbs')
 $Manifest = Get-ChildItem $Stage -File -Recurse | Sort-Object FullName | ForEach-Object {
     '{0} {1} bytes' -f $_.FullName.Substring($Stage.Length + 1), $_.Length
 }
@@ -67,11 +69,16 @@ $Harvest = Join-Path $env:RUNNER_TEMP 'suwayomi-merge-files.wxs'
     </Feature>
     <DirectoryRef Id="ProgramMenuDir">
       <Component Id="MenuShortcut" Guid="*">
-        <Shortcut Id="StartMenuShortcut" Name="Suwayomi Merge" Target="[SystemFolder]WindowsPowerShell\v1.0\powershell.exe" Arguments="-NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]start.ps1&quot;" WorkingDirectory="INSTALLDIR" />
+        <Shortcut Id="StartMenuShortcut" Name="Suwayomi Merge - Start" Target="[SystemFolder]wscript.exe" Arguments="//B //NoLogo &quot;[INSTALLDIR]start.vbs&quot;" WorkingDirectory="INSTALLDIR" />
+        <Shortcut Id="StopMenuShortcut" Name="Suwayomi Merge - Stop" Target="[SystemFolder]wscript.exe" Arguments="//B //NoLogo &quot;[INSTALLDIR]stop.vbs&quot;" WorkingDirectory="INSTALLDIR" />
         <RemoveFolder Id="RemoveProgramMenuDir" On="uninstall" />
         <RegistryValue Root="HKLM" Key="Software\SuwayomiMerge\Installer" Name="installed" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </DirectoryRef>
+    <CustomAction Id="StopServerOnUninstall" Directory="SystemFolder" ExeCommand="wscript.exe //B //NoLogo &quot;[INSTALLDIR]stop.vbs&quot;" Execute="deferred" Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="StopServerOnUninstall" Before="RemoveFiles">REMOVE=&quot;ALL&quot;</Custom>
+    </InstallExecuteSequence>
   </Product>
 </Wix>
 '@ | Set-Content -Path $Wxs -Encoding utf8

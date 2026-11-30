@@ -4,24 +4,51 @@
 
 $ErrorActionPreference = 'Stop'
 $InstallDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$DataDir = Join-Path $env:LOCALAPPDATA 'Suwayomi Merge\data'
-$env:SUWAYOMI_MERGE_DATA = $DataDir
-$WebUiHashFile = Join-Path $DataDir '.bundled-webui.sha256'
-$IsolatedProfile = Join-Path $DataDir 'home'
-$env:USERPROFILE = $IsolatedProfile
-$env:APPDATA = Join-Path $IsolatedProfile 'AppData\Roaming'
-$env:LOCALAPPDATA = Join-Path $IsolatedProfile 'AppData\Local'
-$env:TEMP = Join-Path $DataDir 'tmp'
-$env:TMP = $env:TEMP
-New-Item -ItemType Directory -Force -Path $DataDir, $env:APPDATA, $env:LOCALAPPDATA, $env:TEMP, (Join-Path $DataDir 'logs') | Out-Null
-$WebUiHash = (Get-Content (Join-Path $InstallDir 'webui.sha256') -Raw).Trim()
-if (!(Test-Path $WebUiHashFile) -or (Get-Content $WebUiHashFile -Raw).Trim() -ne $WebUiHash) {
-    Remove-Item (Join-Path $DataDir 'webUI') -Recurse -Force -ErrorAction SilentlyContinue
-    Copy-Item (Join-Path $InstallDir 'webui') (Join-Path $DataDir 'webUI') -Recurse
-    Set-Content -Path $WebUiHashFile -Value $WebUiHash -NoNewline
+$DefaultDataDir = Join-Path $env:LOCALAPPDATA 'Suwayomi Merge\data'
+$DataDir = if ([string]::IsNullOrWhiteSpace($env:SUWAYOMI_MERGE_DATA)) { $DefaultDataDir } else { $env:SUWAYOMI_MERGE_DATA }
+$DataDir = [IO.Path]::GetFullPath($DataDir)
+$Uri = 'http://localhost:4567'
+$PidFile = Join-Path $DataDir 'server.pid'
+$Log = Join-Path $DataDir 'logs\server.log'
+$ErrorLog = Join-Path $DataDir 'logs\server-error.log'
+$StartMutex = New-Object Threading.Mutex($false, 'Local\SuwayomiMergeStart4567')
+$MutexOwned = $false
+
+function Show-StartupError([string]$Message) {
+    if ($env:CI -eq 'true') { return }
+    $shell = New-Object -ComObject WScript.Shell
+    [void]$shell.Popup($Message, 0, 'Suwayomi Merge could not start', 0x10)
 }
-$Config = Join-Path $DataDir 'server.conf'
-if (!(Test-Path $Config)) {
+
+function Test-ServerReady {
+    try {
+        $response = Invoke-WebRequest -Uri $Uri -UseBasicParsing -TimeoutSec 2
+        return $response.StatusCode -eq 200
+    } catch {
+        return $false
+    }
+}
+
+try {
+    New-Item -ItemType Directory -Force -Path $DataDir, (Join-Path $DataDir 'logs') | Out-Null
+    try { $MutexOwned = $StartMutex.WaitOne([TimeSpan]::FromSeconds(70)) } catch [Threading.AbandonedMutexException] { $MutexOwned = $true }
+    if (!$MutexOwned) { throw 'Another Start operation is still running. Try again in a few seconds.' }
+    # A repeated Start click must never launch a second Java process.
+    if (Test-ServerReady) {
+        if ($env:SUWAYOMI_NO_BROWSER -ne '1') { Start-Process $Uri }
+        return
+    }
+
+    $WebUiHashFile = Join-Path $DataDir '.bundled-webui.sha256'
+    $WebUiHash = (Get-Content (Join-Path $InstallDir 'webui.sha256') -Raw).Trim()
+    if (!(Test-Path $WebUiHashFile) -or (Get-Content $WebUiHashFile -Raw).Trim() -ne $WebUiHash) {
+        Remove-Item (Join-Path $DataDir 'webUI') -Recurse -Force -ErrorAction SilentlyContinue
+        Copy-Item (Join-Path $InstallDir 'webui') (Join-Path $DataDir 'webUI') -Recurse
+        Set-Content -Path $WebUiHashFile -Value $WebUiHash -NoNewline
+    }
+
+    $Config = Join-Path $DataDir 'server.conf'
+    if (!(Test-Path $Config)) {
 @'
 server {
   ip = "127.0.0.1"
@@ -40,31 +67,40 @@ server {
   koreaderSyncStrategyBackward = DISABLED
 }
 '@ | ForEach-Object { [IO.File]::WriteAllText($Config, $_, [Text.UTF8Encoding]::new($false)) }
-}
-$Java = Join-Path $InstallDir 'runtime\bin\java.exe'
-$Jar = Join-Path $InstallDir 'server.jar'
-$Log = Join-Path $DataDir 'logs\server.log'
-$ErrorLog = Join-Path $DataDir 'logs\server-error.log'
-$JvmArgs = "`"-Dsuwayomi.tachidesk.config.server.rootDir=$DataDir`" `"-Djava.io.tmpdir=$(Join-Path $DataDir 'tmp')`" `"-Duser.home=$(Join-Path $DataDir 'home')`" `"-Djava.util.prefs.userRoot=$DataDir/java-prefs/user`" `"-Djava.util.prefs.systemRoot=$DataDir/java-prefs/system`" -XX:-UsePerfData -jar `"$Jar`""
-$Process = Start-Process -FilePath $Java -ArgumentList $JvmArgs -WorkingDirectory $DataDir -PassThru -RedirectStandardOutput $Log -RedirectStandardError $ErrorLog
-Set-Content -Path (Join-Path $DataDir 'server.pid') -Value $Process.Id -NoNewline
-$Ready = $false
-for ($i = 0; $i -lt 60; $i++) {
-    try {
-        $Response = Invoke-WebRequest -Uri 'http://127.0.0.1:4567/' -UseBasicParsing -TimeoutSec 2
-        if ($Response.StatusCode -eq 200) { $Ready = $true; break }
-    } catch { }
-    if ($Process.HasExited) { throw "Server exited with code $($Process.ExitCode); log: $Log" }
-    Start-Sleep -Seconds 1
-}
-if (!$Ready) {
-    $Diagnostics = @("Server did not become ready; log: $Log; error log: $ErrorLog")
-    foreach ($Path in @($Log, $ErrorLog)) {
-        if (Test-Path $Path) {
-            $Diagnostics += "--- $Path (last 120 lines) ---"
-            $Diagnostics += Get-Content -Path $Path -Tail 120
-        }
     }
-    throw ($Diagnostics -join [Environment]::NewLine)
+
+    New-Item -ItemType Directory -Force -Path $DataDir, (Join-Path $DataDir 'tmp'), (Join-Path $DataDir 'home'), (Join-Path $DataDir 'logs') | Out-Null
+    $Java = Join-Path $InstallDir 'runtime\bin\javaw.exe'
+    $Jar = Join-Path $InstallDir 'server.jar'
+    if (!(Test-Path $Java) -or !(Test-Path $Jar)) { throw "Packaged Java runtime or server JAR is missing under $InstallDir" }
+    $JvmArgs = "`"-Dsuwayomi.tachidesk.config.server.rootDir=$DataDir`" `"-Djava.io.tmpdir=$(Join-Path $DataDir 'tmp')`" `"-Duser.home=$(Join-Path $DataDir 'home')`" `"-Djava.util.prefs.userRoot=$DataDir/java-prefs/user`" `"-Djava.util.prefs.systemRoot=$DataDir/java-prefs/system`" -Djava.util.prefs.PreferencesFactory=java.util.prefs.FileSystemPreferencesFactory -XX:-UsePerfData -jar `"$Jar`""
+    $ServerProcess = Start-Process -FilePath $Java -ArgumentList $JvmArgs -WorkingDirectory $DataDir -PassThru -RedirectStandardOutput $Log -RedirectStandardError $ErrorLog
+    Set-Content -Path $PidFile -Value $ServerProcess.Id -NoNewline
+
+    $Ready = $false
+    for ($i = 0; $i -lt 60; $i++) {
+        if (Test-ServerReady) { $Ready = $true; break }
+        $ServerProcess.Refresh()
+        if ($ServerProcess.HasExited) {
+            throw "Server exited with code $($ServerProcess.ExitCode). Logs: $Log and $ErrorLog"
+        }
+        Start-Sleep -Seconds 1
+    }
+    if (!$Ready) { throw "Server did not answer HTTP 200 within 60 seconds. Logs: $Log and $ErrorLog" }
+    if ($env:SUWAYOMI_NO_BROWSER -ne '1') { Start-Process $Uri }
+} catch {
+    $Message = "Suwayomi Merge failed to start: $($_.Exception.Message)"
+    try {
+        New-Item -ItemType Directory -Force -Path (Join-Path $DataDir 'logs') | Out-Null
+        Add-Content -Path (Join-Path $DataDir 'logs\launcher-error.log') -Value "$(Get-Date -Format o) $Message"
+        if ($ServerProcess -and !$ServerProcess.HasExited) {
+            Stop-Process -Id $ServerProcess.Id -Force -ErrorAction SilentlyContinue
+        }
+        if (Test-Path $PidFile) { Remove-Item $PidFile -Force -ErrorAction SilentlyContinue }
+    } catch { }
+    Show-StartupError "$Message`n`nSee logs under: $(Join-Path $DataDir 'logs')"
+    exit 1
+} finally {
+    if ($MutexOwned) { $StartMutex.ReleaseMutex() }
+    $StartMutex.Dispose()
 }
-if ($env:SUWAYOMI_NO_BROWSER -ne '1') { Start-Process 'http://127.0.0.1:4567/' }
