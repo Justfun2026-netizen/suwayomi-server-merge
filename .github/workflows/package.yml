@@ -287,6 +287,29 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
+      - name: Check PowerShell script syntax and start-script guards
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $failed = 0
+          foreach ($file in Get-ChildItem scripts/package -Filter *.ps1) {
+              $tokens = $null
+              $parseErrors = $null
+              [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$parseErrors)
+              foreach ($parseError in $parseErrors) {
+                  Write-Host "::error file=scripts/package/$($file.Name),line=$($parseError.Extent.StartLineNumber)::$($parseError.Message)"
+                  $failed++
+              }
+          }
+          if ($failed -gt 0) { throw "$failed PowerShell syntax error(s) in scripts/package" }
+          # Regression guards for the slow-first-start bug: Start must never kill a live server, must reuse the
+          # recorded packaged server instead of launching a second one, and must wait longer than 60 seconds.
+          $start = Get-Content scripts/package/start-windows.ps1 -Raw
+          if ($start -match 'Stop-Process') { throw 'start-windows.ps1 must not kill the server process' }
+          if ($start -notmatch 'Get-PackagedServer') { throw 'start-windows.ps1 must check for an already running packaged server' }
+          $timeout = [regex]::Match($start, '\$ReadyTimeoutSeconds = (\d+)')
+          if (-not $timeout.Success -or [int]$timeout.Groups[1].Value -lt 300) { throw 'start-windows.ps1 ready timeout must be at least 300 seconds' }
+          'PowerShell syntax and start-script guards passed.' | Out-Host
       - name: Download exact package inputs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
