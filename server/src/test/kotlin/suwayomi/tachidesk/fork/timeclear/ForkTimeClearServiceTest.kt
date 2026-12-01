@@ -239,7 +239,14 @@ class ForkTimeClearServiceTest : ApplicationTest() {
         assertEquals(250L, guard.updates(250), "History ranges do not affect Updates")
         assertEquals(0L, guard.updates(550))
         assertEquals(0L, guard.history(0))
-        assertEquals(1, transaction { ForkTimeClearRangeTable.selectAll().where { ForkTimeClearRangeTable.kind eq "HISTORY" }.count() }.toInt())
+        val storedHistoryRanges =
+            transaction {
+                ForkTimeClearRangeTable
+                    .selectAll()
+                    .where { ForkTimeClearRangeTable.kind eq "HISTORY" }
+                    .count()
+            }
+        assertEquals(1, storedHistoryRanges.toInt())
     }
 
     @Test
