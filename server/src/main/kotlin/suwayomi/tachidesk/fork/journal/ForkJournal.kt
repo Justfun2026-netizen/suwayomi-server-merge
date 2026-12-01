@@ -45,6 +45,8 @@ enum class ForkOperation {
     PROGRESS_DIAGNOSTIC,
     REINDEX_ADOPT,
     DOCTOR_REPAIR,
+    TIME_CLEAR,
+    TIME_CLEAR_AUTO,
 }
 
 data class ForkJournalEntry(

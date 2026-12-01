@@ -16,6 +16,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import suwayomi.tachidesk.fork.progress.ForkProgressService
+import suwayomi.tachidesk.fork.timeclear.ForkTimeClearService
 import suwayomi.tachidesk.manga.impl.CategoryManga
 import suwayomi.tachidesk.manga.impl.Chapter
 import suwayomi.tachidesk.manga.impl.ChapterDownloadHelper
@@ -354,12 +355,14 @@ object MangaController {
                         val syncResult = KoreaderSyncService.checkAndPullProgress(chapter.id)
 
                         if (syncResult != null) {
+                            // Fork F15: a remote timestamp inside a cleared History range must not bring it back.
+                            val syncTimestamp = ForkTimeClearService.default.guard().history(syncResult.timestamp)
                             if (syncResult.shouldUpdate) {
                                 // Update DB for SILENT and RECEIVE
                                 transaction {
                                     ChapterTable.update({ ChapterTable.id eq chapter.id }) {
                                         it[lastPageRead] = syncResult.pageRead
-                                        it[lastReadAt] = syncResult.timestamp
+                                        it[lastReadAt] = syncTimestamp
                                     }
                                 }
                                 ForkProgressService.default.afterWrite(listOf(chapter.id))
@@ -368,7 +371,7 @@ object MangaController {
                             chapter =
                                 chapter.copy(
                                     lastPageRead = syncResult.pageRead,
-                                    lastReadAt = syncResult.timestamp,
+                                    lastReadAt = syncTimestamp,
                                 )
                         }
                         chapter

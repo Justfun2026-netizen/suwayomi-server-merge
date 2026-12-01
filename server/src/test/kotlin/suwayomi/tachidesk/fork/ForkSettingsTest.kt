@@ -35,6 +35,7 @@ class ForkSettingsTest : ApplicationTest() {
         assertFalse(serverConfig.duplicatesEnabled.value)
         assertFalse(serverConfig.reindexEnabled.value)
         assertFalse(serverConfig.doctorEnabled.value)
+        assertFalse(serverConfig.timeClearEnabled.value)
 
         val forkMasterSettings =
             listOf(
@@ -43,6 +44,7 @@ class ForkSettingsTest : ApplicationTest() {
                 "duplicatesEnabled",
                 "reindexEnabled",
                 "doctorEnabled",
+                "timeClearEnabled",
             )
         forkMasterSettings.forEach { name ->
             assertEquals(false, SettingsRegistry.get(name)?.defaultValue, "$name must default to false")
@@ -158,6 +160,7 @@ class ForkSettingsTest : ApplicationTest() {
                 duplicatesEnabled = true,
                 reindexEnabled = true,
                 doctorEnabled = true,
+                timeClearEnabled = true,
             )
 
         ForkFeatureAvailability.Feature.entries.forEach { feature ->
@@ -188,6 +191,7 @@ class ForkSettingsTest : ApplicationTest() {
                 duplicatesEnabled = false,
                 reindexEnabled = false,
                 doctorEnabled = false,
+                timeClearEnabled = false,
             )
 
         assertEquals(
@@ -224,6 +228,7 @@ class ForkSettingsTest : ApplicationTest() {
                 duplicatesEnabled = true,
                 reindexEnabled = true,
                 doctorEnabled = true,
+                timeClearEnabled = true,
             )
         val disabledByMaster =
             mapOf(
@@ -235,6 +240,8 @@ class ForkSettingsTest : ApplicationTest() {
                     stockMode.copy(stockMode = false, reindexEnabled = false),
                 ForkFeatureAvailability.Feature.DOCTOR to
                     stockMode.copy(stockMode = false, doctorEnabled = false),
+                ForkFeatureAvailability.Feature.TIME_CLEAR to
+                    stockMode.copy(stockMode = false, timeClearEnabled = false),
             )
 
         ForkFeatureAvailability.Feature.entries.forEach { feature ->

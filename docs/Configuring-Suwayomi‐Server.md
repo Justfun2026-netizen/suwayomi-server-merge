@@ -362,6 +362,7 @@ server.reindexAllowFuzzy = false
 server.reindexAdoptMode = COPY
 server.doctorEnabled = false
 server.doctorSchedule = OFF
+server.timeClearEnabled = false
 server.migrationBlockMergedSources = true
 server.sourcePinEnabled = false
 ```
@@ -409,6 +410,7 @@ server.sourcePinEnabled = false
 - `server.reindexAdoptMode` copies or moves adopted downloads; COPY is the safe default.
 - `server.doctorEnabled` enables consistency doctor tools. It is disabled by default.
 - `server.doctorSchedule` controls scheduled checks (OFF, DAILY or WEEKLY); OFF is the default.
+- `server.timeClearEnabled` enables clearing and pausing History and Updates by time range. Cleared ranges are remembered and never restored by backups or sync. It is disabled by default.
 - `server.migrationBlockMergedSources` blocks unsafe migration of a manga used as a merge source.
 - `server.sourcePinEnabled` enables source pinning controls; disabled by default.
 

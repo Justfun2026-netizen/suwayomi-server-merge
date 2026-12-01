@@ -29,6 +29,7 @@ import org.jetbrains.exposed.v1.jdbc.statements.toExecutable
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.update
 import suwayomi.tachidesk.fork.progress.ForkProgressService
+import suwayomi.tachidesk.fork.timeclear.ForkTimeClearService
 import suwayomi.tachidesk.manga.impl.CategoryManga
 import suwayomi.tachidesk.manga.impl.Chapter
 import suwayomi.tachidesk.manga.impl.Chapter.modifyChaptersMetas
@@ -374,6 +375,8 @@ object BackupMangaHandler {
     ) = dbTransaction {
         val (chaptersToInsert, allChaptersToUpdate) = getMangaChapterToRestoreInfo(mangaId, restoreMode, chapters)
         val historyByChapter = history.groupBy({ it.url }, { it.lastRead })
+        // Fork F15: timestamps inside a cleared History/Updates range are dropped (none when the feature is off).
+        val clearGuard = ForkTimeClearService.default.guard()
         val chaptersToUpdateToDbChapter =
             if (syncMode == SyncRestoreMode.ADOPT) {
                 allChaptersToUpdate.filter { (backupChapter, dbChapter) -> backupChapter.version >= dbChapter[ChapterTable.version] }
@@ -402,11 +405,11 @@ object BackupMangaHandler {
                         this[ChapterTable.lastPageRead] = chapter.lastPageRead.coerceAtLeast(0)
                         this[ChapterTable.isBookmarked] = chapter.bookmark
 
-                        this[ChapterTable.fetchedAt] = chapter.dateFetch.milliseconds.inWholeSeconds
+                        this[ChapterTable.fetchedAt] = clearGuard.updates(chapter.dateFetch.milliseconds.inWholeSeconds)
 
                         if (flags.includeHistory) {
                             this[ChapterTable.lastReadAt] =
-                                historyByChapter[chapter.url]?.maxOrNull()?.milliseconds?.inWholeSeconds ?: 0
+                                clearGuard.history(historyByChapter[chapter.url]?.maxOrNull()?.milliseconds?.inWholeSeconds ?: 0)
                         }
 
                         this[ChapterTable.lastModifiedAt] = chapter.lastModifiedAt
@@ -438,7 +441,8 @@ object BackupMangaHandler {
 
                         if (flags.includeHistory) {
                             this[ChapterTable.lastReadAt] =
-                                (historyByChapter[backupChapter.url]?.maxOrNull()?.milliseconds?.inWholeSeconds ?: 0)
+                                clearGuard
+                                    .history(historyByChapter[backupChapter.url]?.maxOrNull()?.milliseconds?.inWholeSeconds ?: 0)
                                     .coerceAtLeast(dbChapter[ChapterTable.lastReadAt])
                         }
 

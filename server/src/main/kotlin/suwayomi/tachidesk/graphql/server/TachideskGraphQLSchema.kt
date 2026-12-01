@@ -30,6 +30,8 @@ import suwayomi.tachidesk.graphql.mutations.ForkLifecycleMutation
 import suwayomi.tachidesk.graphql.mutations.ForkMaintenanceMutation
 import suwayomi.tachidesk.graphql.mutations.ForkMaintenanceQuery
 import suwayomi.tachidesk.graphql.mutations.ForkMergeMutation
+import suwayomi.tachidesk.graphql.mutations.ForkTimeClearMutation
+import suwayomi.tachidesk.graphql.mutations.ForkTimeClearQuery
 import suwayomi.tachidesk.graphql.mutations.ImageMutation
 import suwayomi.tachidesk.graphql.mutations.InfoMutation
 import suwayomi.tachidesk.graphql.mutations.KoreaderSyncMutation
@@ -113,6 +115,7 @@ object GraphQLSchemaProvider {
                         TopLevelObject(ExtensionQuery()),
                         TopLevelObject(ExtensionStoreQuery()),
                         TopLevelObject(ForkMaintenanceQuery()),
+                        TopLevelObject(ForkTimeClearQuery()),
                         TopLevelObject(ForkQuery()),
                         TopLevelObject(InfoQuery()),
                         TopLevelObject(KoreaderSyncQuery()),
@@ -135,6 +138,7 @@ object GraphQLSchemaProvider {
                         TopLevelObject(ForkLifecycleMutation()),
                         TopLevelObject(ForkMaintenanceMutation()),
                         TopLevelObject(ForkMergeMutation()),
+                        TopLevelObject(ForkTimeClearMutation()),
                         TopLevelObject(ImageMutation()),
                         TopLevelObject(InfoMutation()),
                         TopLevelObject(KoreaderSyncMutation()),

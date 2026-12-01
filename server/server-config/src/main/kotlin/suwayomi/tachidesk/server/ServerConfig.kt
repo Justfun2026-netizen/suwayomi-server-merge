@@ -1536,6 +1536,14 @@ class ServerConfig(
         description = "Enable source pinning controls in browse and migration screens.",
     )
 
+    val timeClearEnabled: MutableStateFlow<Boolean> by BooleanSetting(
+        protoNumber = 1092,
+        group = SettingGroup.MAINTENANCE,
+        privacySafe = true,
+        defaultValue = false,
+        description = "Enable clearing and pausing History and Updates by time range (cleared ranges are never restored).",
+    )
+
     val kcefEnabled: MutableStateFlow<Boolean> by BooleanSetting(
         protoNumber = 86,
         group = SettingGroup.WEB_VIEW,

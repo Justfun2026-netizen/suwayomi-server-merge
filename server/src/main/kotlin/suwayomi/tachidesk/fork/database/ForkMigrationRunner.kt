@@ -15,6 +15,7 @@ import suwayomi.tachidesk.fork.ForkFeatureAvailability
 import suwayomi.tachidesk.fork.database.migration.F0001_CoreSchema
 import suwayomi.tachidesk.fork.database.migration.F0002_MergeLinkDetails
 import suwayomi.tachidesk.fork.database.migration.F0003_MaintenanceTables
+import suwayomi.tachidesk.fork.database.migration.F0004_TimeClear
 import suwayomi.tachidesk.fork.merge.ForkMergedSource
 
 object ForkMigrationRunner {
@@ -24,6 +25,7 @@ object ForkMigrationRunner {
             F0001_CoreSchema(),
             F0002_MergeLinkDetails(),
             F0003_MaintenanceTables(),
+            F0004_TimeClear(),
         )
 
     fun run() {

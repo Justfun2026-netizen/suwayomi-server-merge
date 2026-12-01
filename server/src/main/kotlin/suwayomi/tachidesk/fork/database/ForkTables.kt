@@ -124,6 +124,21 @@ object ForkMaintenanceReportTable : IntIdTable("fork_maintenance_report") {
     val createdAt = long("created_at")
 }
 
+/** Cleared History/Updates ranges. Kept forever so nothing (backup restore, sync) can bring a cleared range back. */
+object ForkTimeClearRangeTable : IntIdTable("fork_time_clear_range") {
+    val kind = varchar("kind", 16)
+    val fromAt = long("from_at")
+    val toAt = long("to_at")
+    val createdAt = long("created_at")
+}
+
+/** One row per paused kind (HISTORY or UPDATES); the row is removed when the paused period is cleared. */
+object ForkTimeClearPauseTable : Table("fork_time_clear_pause") {
+    val kind = varchar("kind", 16)
+    val pausedSince = long("paused_since")
+    override val primaryKey = PrimaryKey(kind)
+}
+
 /** Every fork-owned table, in an order safe for test cleanup (children first). */
 val forkTablesChildFirst: List<Table> =
     listOf(
@@ -138,4 +153,6 @@ val forkTablesChildFirst: List<Table> =
         ForkDuplicateSignatureTable,
         ForkDuplicateIgnoredPairTable,
         ForkMaintenanceReportTable,
+        ForkTimeClearRangeTable,
+        ForkTimeClearPauseTable,
     )

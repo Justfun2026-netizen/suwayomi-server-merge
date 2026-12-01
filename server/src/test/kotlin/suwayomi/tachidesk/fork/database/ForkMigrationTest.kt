@@ -27,9 +27,9 @@ class ForkMigrationTest : ApplicationTest() {
 
     @Test
     fun `all fork migrations are applied once and a second run adds nothing`() {
-        assertEquals(listOf(1, 2, 3), ledger())
+        assertEquals(listOf(1, 2, 3, 4), ledger())
         ForkMigrationRunner.run()
-        assertEquals(listOf(1, 2, 3), ledger())
+        assertEquals(listOf(1, 2, 3, 4), ledger())
         assertEquals(ForkFeatureAvailability.Status.AVAILABLE, ForkFeatureAvailability.status())
     }
 

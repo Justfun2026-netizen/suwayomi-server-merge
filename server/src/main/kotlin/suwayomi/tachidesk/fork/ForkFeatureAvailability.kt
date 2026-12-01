@@ -17,6 +17,7 @@ object ForkFeatureAvailability {
         DUPLICATES,
         REINDEX,
         DOCTOR,
+        TIME_CLEAR,
     }
 
     enum class Status {
@@ -30,6 +31,7 @@ object ForkFeatureAvailability {
         val duplicatesEnabled: Boolean,
         val reindexEnabled: Boolean,
         val doctorEnabled: Boolean,
+        val timeClearEnabled: Boolean = false,
     )
 
     @Volatile
@@ -45,6 +47,7 @@ object ForkFeatureAvailability {
                 duplicatesEnabled = serverConfig.duplicatesEnabled.value,
                 reindexEnabled = serverConfig.reindexEnabled.value,
                 doctorEnabled = serverConfig.doctorEnabled.value,
+                timeClearEnabled = serverConfig.timeClearEnabled.value,
             )
         return graphqlStatus(currentStatus, switches)
     }
@@ -57,7 +60,8 @@ object ForkFeatureAvailability {
         if (switches.stockMode) return ForkFeaturesAvailableStatus.DISABLED_BY_STOCK_MODE
 
         val anyFeatureEnabled =
-            switches.mergeEnabled || switches.duplicatesEnabled || switches.reindexEnabled || switches.doctorEnabled
+            switches.mergeEnabled || switches.duplicatesEnabled || switches.reindexEnabled || switches.doctorEnabled ||
+                switches.timeClearEnabled
 
         return if (anyFeatureEnabled) ForkFeaturesAvailableStatus.AVAILABLE else ForkFeaturesAvailableStatus.DISABLED_BY_SETTING
     }
@@ -70,6 +74,7 @@ object ForkFeatureAvailability {
                 duplicatesEnabled = serverConfig.duplicatesEnabled.value,
                 reindexEnabled = serverConfig.reindexEnabled.value,
                 doctorEnabled = serverConfig.doctorEnabled.value,
+                timeClearEnabled = serverConfig.timeClearEnabled.value,
             )
         return isEnabled(feature, currentStatus, switches)
     }
@@ -88,6 +93,7 @@ object ForkFeatureAvailability {
             Feature.DUPLICATES -> switches.duplicatesEnabled
             Feature.REINDEX -> switches.reindexEnabled
             Feature.DOCTOR -> switches.doctorEnabled
+            Feature.TIME_CLEAR -> switches.timeClearEnabled
         }
     }
 
