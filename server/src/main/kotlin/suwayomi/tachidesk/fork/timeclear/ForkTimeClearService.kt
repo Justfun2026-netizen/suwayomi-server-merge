@@ -268,13 +268,13 @@ class ForkTimeClearService(
     ): Int {
         val inRange = (kind.column greaterEq start) and (kind.column lessEq end)
         val query =
-            when (kind) {
-                TimeClearKind.HISTORY -> ChapterTable.selectAll().where { inRange }
-                TimeClearKind.UPDATES ->
-                    ChapterTable
-                        .join(MangaTable, JoinType.INNER, ChapterTable.manga, MangaTable.id)
-                        .selectAll()
-                        .where { inRange and (MangaTable.inLibrary eq true) }
+            if (kind == TimeClearKind.HISTORY) {
+                ChapterTable.selectAll().where { inRange }
+            } else {
+                ChapterTable
+                    .join(MangaTable, JoinType.INNER, ChapterTable.manga, MangaTable.id)
+                    .selectAll()
+                    .where { inRange and (MangaTable.inLibrary eq true) }
             }
         return query.count().toInt()
     }
