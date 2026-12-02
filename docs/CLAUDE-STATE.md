@@ -22,3 +22,9 @@
   owner-manual and unverified by this package run.
 - The separate workspace repository's dirty `main` branch is not part of this
   packaging change and must remain untouched.
+
+# F15 History and Updates clear/pause
+
+- Implemented on `fork/claude-continuation-2` (server `8e52831`, WebUI `4a8b116`); design in `docs/design-f15-history-updates.md`.
+- Master switch `server.timeClearEnabled` (default off). Cleared ranges are remembered and restore/KOReader drop timestamps inside them.
+- Not run by automation: any runtime or visual check. fork.3 packages include the feature (still off by default).

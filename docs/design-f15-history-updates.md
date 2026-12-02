@@ -1,6 +1,6 @@
 # F15 Clear and pause for History and Updates
 
-Status: **server implemented (CI-verified once green), WebUI in progress.** Owner-approved design, merged from the earlier
+Status: **implemented. Server `8e52831` and WebUI `4a8b116` are green on Fork CI. Owner visual and runtime checks are open.** Owner-approved design, merged from the earlier
 History-only design (2026-11-29) and the Updates request (2026-12-01). Rules in `AGENTS.md` apply.
 
 ## 1. Owner requirements
