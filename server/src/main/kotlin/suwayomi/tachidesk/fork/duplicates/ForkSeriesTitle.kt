@@ -80,17 +80,15 @@ object ForkSeriesTitle {
             bracketPattern.replace(prepared) { match ->
                 val inner = match.value.substring(1, match.value.length - 1)
                 val innerWords = split(inner)
-                when {
-                    innerWords.isEmpty() -> " "
-                    innerWords.all { it in editionNoise || it in novelWords || isYear(it) } -> {
-                        if (innerWords.any { it in novelWords }) novel = true
-                        " "
-                    }
-                    markerOnly(innerWords) -> " $inner "
-                    else -> {
-                        aliases += innerWords.joinToString(" ")
-                        " "
-                    }
+                val noise = innerWords.all { it in editionNoise || it in novelWords || isYear(it) }
+                if (noise && innerWords.any { it in novelWords }) novel = true
+                if (noise) {
+                    " "
+                } else if (markerOnly(innerWords)) {
+                    " $inner "
+                } else {
+                    aliases += innerWords.joinToString(" ")
+                    " "
                 }
             }
         var parts = split(outside)

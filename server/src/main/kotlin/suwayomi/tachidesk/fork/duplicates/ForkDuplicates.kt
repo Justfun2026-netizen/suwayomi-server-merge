@@ -235,7 +235,9 @@ object ForkDuplicateScorer {
         val compactA = a.base.replace(" ", "")
         val compactB = b.base.replace(" ", "")
         if (compactA == compactB) return TitleEvidence(TitleKind.EXACT, 1.0)
-        val shared = a.allNames.map { it.replace(" ", "") }.toSet().intersect(b.allNames.map { it.replace(" ", "") }.toSet())
+        val namesA = a.allNames.map { it.replace(" ", "") }.toSet()
+        val namesB = b.allNames.map { it.replace(" ", "") }.toSet()
+        val shared = namesA.intersect(namesB)
         if (shared.any { it.length >= 4 }) return TitleEvidence(TitleKind.ALIAS, 0.93)
         val numbersA = a.tokens.filter { t -> t.all { it.isDigit() } }.toSet()
         val numbersB = b.tokens.filter { t -> t.all { it.isDigit() } }.toSet()
@@ -255,9 +257,14 @@ object ForkDuplicateScorer {
     internal fun creatorKeys(subject: DuplicateSubject): Set<String> =
         listOfNotNull(subject.author, subject.artist)
             .flatMap { it.split(',', ';', '&', '/', '+') }
-            .map { name -> ForkMergePlanner.normalize(name).split(' ').filter { it.isNotEmpty() }.sorted().joinToString(" ") }
+            .map { name -> sortedWords(name) }
             .filter { it.length >= 2 && it !in unknownCreators }
             .toSet()
+
+    private fun sortedWords(name: String): String {
+        val words = ForkMergePlanner.normalize(name).split(' ')
+        return words.filter { it.isNotEmpty() }.sorted().joinToString(" ")
+    }
 
     /** 1.0 when the two share a creator, 0.0 when both list creators and share none, null when either side is unknown. */
     private fun creatorEvidence(
@@ -287,7 +294,8 @@ object ForkDuplicateScorer {
         b: DuplicateSubject,
     ): Double? {
         if (a.chapterNumbers.size < 3 || b.chapterNumbers.size < 3) return null
-        return a.chapterNumbers.intersect(b.chapterNumbers).size.toDouble() / minOf(a.chapterNumbers.size, b.chapterNumbers.size)
+        val common = a.chapterNumbers.intersect(b.chapterNumbers)
+        return common.size.toDouble() / minOf(a.chapterNumbers.size, b.chapterNumbers.size)
     }
 
     private fun chapterPoints(
@@ -448,12 +456,14 @@ class ForkDuplicateService(
     }
 
     /** Hash of the cover that is already stored for a library manga; never fetches from the network. */
-    private fun storedCoverHash(mangaId: Int): Long? =
-        coverHashes.getOrPut(mangaId) {
-            runCatching {
-                runBlocking { ThumbnailDownloadHelper.getImage(mangaId).first.use { it.readBytes() } }
-            }.getOrNull()?.let(CoverHash::ofBytes) ?: NO_HASH
-        }.takeIf { it != NO_HASH }
+    private fun storedCoverHash(mangaId: Int): Long? {
+        val hash =
+            coverHashes.getOrPut(mangaId) {
+                val bytes = runCatching { runBlocking { ThumbnailDownloadHelper.getImage(mangaId).first.use { it.readBytes() } } }
+                bytes.getOrNull()?.let(CoverHash::ofBytes) ?: NO_HASH
+            }
+        return if (hash == NO_HASH) null else hash
+    }
 
     /** Auto-merge suggestions: strong, not sequel-blocked (setting 1068 must be on). */
     fun suggestions(limit: Int = 50): List<DuplicateScore> {

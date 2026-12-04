@@ -247,7 +247,8 @@ object ForkAutoMergePlanner {
         }
         byName.values.forEach { indexes -> indexes.drop(1).forEach { parent[find(it)] = find(indexes.first()) } }
 
-        val components = subjects.indices.groupBy { find(it) }.values.filter { it.size in 2..MAX_FAMILY_SIZE }
+        val grouped = subjects.indices.groupBy { find(it) }
+        val components = grouped.values.filter { it.size in 2..MAX_FAMILY_SIZE }
         return components.mapNotNull { buildFamily(it.map { index -> subjects[index] }, ignored) }.sortedBy { it.title.lowercase() }
     }
 
