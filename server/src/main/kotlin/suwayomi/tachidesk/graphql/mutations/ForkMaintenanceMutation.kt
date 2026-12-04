@@ -8,8 +8,11 @@
 
 package suwayomi.tachidesk.graphql.mutations
 
+import suwayomi.tachidesk.fork.duplicates.AutoMergeMember
+import suwayomi.tachidesk.fork.duplicates.AutoMergePlan
 import suwayomi.tachidesk.fork.duplicates.DuplicateScore
 import suwayomi.tachidesk.fork.duplicates.ForkDuplicateService
+import suwayomi.tachidesk.fork.duplicates.SeriesFamilyMember
 import suwayomi.tachidesk.fork.maintenance.DoctorIssueCode
 import suwayomi.tachidesk.fork.maintenance.DoctorReport
 import suwayomi.tachidesk.fork.maintenance.ForkDoctorService
@@ -36,6 +39,65 @@ data class ForkDuplicateCandidateType(
     val strong: Boolean,
     val sequelBlocked: Boolean,
     val breakdown: List<ForkDuplicateSignalType>,
+    /** DUPLICATE, SERIES (another season of the same franchise) or CONFLICT (evidence against). */
+    val relation: String,
+)
+
+data class ForkAutoMergeMemberType(
+    val mangaId: Int,
+    val sourceId: String,
+    val title: String,
+    val chapterCount: Int,
+    val lastChapter: Double?,
+    val ordinal: Int?,
+)
+
+data class ForkAutoMergePairType(
+    val mangaIdA: Int,
+    val mangaIdB: Int,
+    val score: Int,
+)
+
+data class ForkAutoMergeGroupType(
+    val members: List<ForkAutoMergeMemberType>,
+    /** Weakest pair of the group, 0-100. */
+    val score: Int,
+    /** STRONG, LIKELY or BORDERLINE. */
+    val bucket: String,
+    val pairs: List<ForkAutoMergePairType>,
+)
+
+data class ForkSeriesFamilyMemberType(
+    val member: ForkAutoMergeMemberType,
+    val ordinal: Int,
+    val suggestedOffset: Double,
+    val defaultSelected: Boolean,
+)
+
+data class ForkSeriesFamilyType(
+    val title: String,
+    val members: List<ForkSeriesFamilyMemberType>,
+    val matchedBy: String,
+    val recommendedMode: String,
+    val warnings: List<String>,
+)
+
+data class ForkAutoMergeStatsType(
+    val libraryCount: Int,
+    val candidatePairs: Int,
+    val scoredPairs: Int,
+    val strongGroups: Int,
+    val likelyGroups: Int,
+    val borderlineGroups: Int,
+    val families: Int,
+    val durationMs: Int,
+    val algorithmVersion: Int,
+)
+
+data class ForkAutoMergePlanType(
+    val groups: List<ForkAutoMergeGroupType>,
+    val families: List<ForkSeriesFamilyType>,
+    val stats: ForkAutoMergeStatsType,
 )
 
 data class ForkReindexOrphanType(
@@ -83,6 +145,44 @@ internal fun DuplicateScore.toType() =
         strong,
         sequelBlocked,
         breakdown.map { ForkDuplicateSignalType(it.signal, it.weight, it.similarity) },
+        relation.name,
+    )
+
+internal fun AutoMergeMember.toType() =
+    ForkAutoMergeMemberType(mangaId, sourceId.toString(), title, chapterCount, lastChapter?.toDouble(), ordinal)
+
+internal fun SeriesFamilyMember.toType() = ForkSeriesFamilyMemberType(member.toType(), ordinal, suggestedOffset.toDouble(), defaultSelected)
+
+internal fun AutoMergePlan.toType() =
+    ForkAutoMergePlanType(
+        groups.map { group ->
+            ForkAutoMergeGroupType(
+                group.members.map { it.toType() },
+                group.score,
+                group.bucket.name,
+                group.pairs.map { ForkAutoMergePairType(it.mangaIdA, it.mangaIdB, it.score) },
+            )
+        },
+        families.map { family ->
+            ForkSeriesFamilyType(
+                family.title,
+                family.members.map { it.toType() },
+                family.matchedBy,
+                family.recommendedMode,
+                family.warnings,
+            )
+        },
+        ForkAutoMergeStatsType(
+            stats.libraryCount,
+            stats.candidatePairs,
+            stats.scoredPairs,
+            stats.strongGroups,
+            stats.likelyGroups,
+            stats.borderlineGroups,
+            stats.families,
+            stats.durationMs.toInt(),
+            stats.algorithmVersion,
+        ),
     )
 
 internal fun ReindexReport.toType() =
@@ -114,6 +214,13 @@ class ForkMaintenanceQuery {
     @RequireAuth
     fun mergeSuggestions(limit: Int? = null): List<ForkDuplicateCandidateType> =
         ForkDuplicateService.default.suggestions(limit ?: 50).map { it.toType() }
+
+    /** Duplicate groups (same series on several sources) and season families, for the batch merge tool. */
+    @RequireAuth
+    fun autoMergePlan(
+        limit: Int? = null,
+        includeBorderline: Boolean? = null,
+    ): ForkAutoMergePlanType = ForkDuplicateService.default.autoMergePlan(limit ?: 200, includeBorderline ?: true).toType()
 
     @RequireAuth
     fun reindexLastReport(): ForkReindexReportType? = ForkReindexService.default.lastReport()?.toType()

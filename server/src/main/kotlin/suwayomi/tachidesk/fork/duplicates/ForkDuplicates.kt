@@ -8,6 +8,7 @@
 
 package suwayomi.tachidesk.fork.duplicates
 
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
@@ -26,11 +27,13 @@ import suwayomi.tachidesk.fork.lifecycle.ForkVisibility
 import suwayomi.tachidesk.fork.merge.ForkMergePlanner
 import suwayomi.tachidesk.fork.merge.ForkMergedSource
 import suwayomi.tachidesk.fork.require
+import suwayomi.tachidesk.manga.impl.ThumbnailDownloadHelper
 import suwayomi.tachidesk.manga.model.table.ChapterTable
 import suwayomi.tachidesk.manga.model.table.MangaTable
 import suwayomi.tachidesk.manga.model.table.TrackRecordTable
 import suwayomi.tachidesk.server.database.dbTransaction
 import suwayomi.tachidesk.server.serverConfig
+import java.util.concurrent.ConcurrentHashMap
 
 /** Weights and thresholds from settings 1061-1068 and 1100-1107 only (D18: one source of truth). */
 data class DuplicateWeights(
@@ -77,13 +80,30 @@ data class DuplicateSubject(
     val url: String,
     val chapterNumbers: Set<Float>,
     val trackerKeys: Set<String>,
-)
+    /** Source id; two entries of the same source are never put in one group. 0 means unknown. */
+    val sourceId: Long = 0L,
+    val description: String? = null,
+    /** 64-bit perceptual hash of the stored cover, or null when it is unknown or could not be decoded. */
+    val coverHash: Long? = null,
+    val chapterCount: Int = chapterNumbers.size,
+) {
+    /** The title split into base / season / alternative titles, parsed once per subject. */
+    val series: SeriesTitle by lazy { ForkSeriesTitle.parse(title, ForkSeriesTitle.descriptionAliases(description)) }
+}
 
+/** One piece of evidence. [weight] is the setting multiplier that applied, [similarity] the strength 0..1. */
 data class SignalScore(
     val signal: String,
     val weight: Double,
     val similarity: Double,
 )
+
+/** How two entries relate. SERIES = same franchise, different season; CONFLICT = hard evidence against. */
+enum class PairRelation {
+    DUPLICATE,
+    SERIES,
+    CONFLICT,
+}
 
 data class DuplicateScore(
     val a: Int,
@@ -93,33 +113,40 @@ data class DuplicateScore(
     val breakdown: List<SignalScore>,
     val sequelBlocked: Boolean,
     val strong: Boolean,
+    val relation: PairRelation = PairRelation.DUPLICATE,
 )
 
 /**
- * Pure duplicate scorer (F10). The score is the weighted mean of the available signals (a disabled signal,
- * e.g. thumbnail hashing, is left out instead of counting as 0). The breakdown is always returned.
+ * Pure duplicate scorer (F10, algorithm 2). The title decides the starting score; independent evidence
+ * (creators, chapters, cover, tracker, url) adds to it or caps it. Missing evidence never counts against a pair.
+ * See docs/design-f10b-auto-merge.md for the rules.
  */
 object ForkDuplicateScorer {
-    const val ALGORITHM_VERSION = 1
+    const val ALGORITHM_VERSION = 2
 
-    private val sequelPattern =
-        Regex(
-            "(?i)\\b(season|s|part|vol(ume)?|book|arc|cour)\\s*\\.?\\s*(\\d+|[ivx]+)\\b|\\b(\\d+)(st|nd|rd|th)\\s+season\\b|\\b(ii|iii|iv)\\b",
-        )
-    private val bracketPattern = Regex("[\\(\\[\\{][^\\)\\]\\}]*[\\)\\]\\}]")
+    private enum class TitleKind {
+        EXACT,
+        ALIAS,
+        CONTAINMENT,
+        FUZZY,
+        NONE,
+    }
+
+    private data class TitleEvidence(
+        val kind: TitleKind,
+        val value: Double,
+    )
+
+    private val unknownCreators = setOf("unknown", "n a", "na", "various", "anonymous", "none", "tba")
+    private val defaults = DuplicateWeights()
 
     fun normalizedTitle(title: String): String = ForkMergePlanner.normalize(title)
 
-    /** Title without brackets and sequel markers ("Foo (Official) Season 2" -> "foo"). */
-    fun coreTitle(title: String): String = ForkMergePlanner.normalize(sequelPattern.replace(bracketPattern.replace(title, " "), " "))
+    /** Title without brackets and season markers ("Foo (Official) Season 2" -> "foo"). */
+    fun coreTitle(title: String): String = ForkSeriesTitle.parse(title).base
 
-    fun sequelMarker(title: String): String? =
-        sequelPattern
-            .findAll(title)
-            .map { ForkMergePlanner.normalize(it.value) }
-            .toList()
-            .takeIf { it.isNotEmpty() }
-            ?.joinToString("|")
+    /** The season/part number written in the title as text, or null. */
+    fun sequelMarker(title: String): String? = ForkSeriesTitle.parse(title).ordinal?.toString()
 
     fun tokens(title: String): Set<String> = normalizedTitle(title).split(' ').filter { it.length > 1 }.toSet()
 
@@ -128,40 +155,181 @@ object ForkDuplicateScorer {
         b: DuplicateSubject,
         weights: DuplicateWeights,
     ): DuplicateScore {
+        val (low, high) = if (a.mangaId <= b.mangaId) a to b else b to a
+        val ta = low.series
+        val tb = high.series
         val signals = mutableListOf<SignalScore>()
-        signals += SignalScore("title", weights.title, similarity(normalizedTitle(a.title), normalizedTitle(b.title)))
-        val coreA = coreTitle(a.title)
-        val coreB = coreTitle(b.title)
-        signals += SignalScore("coreTitle", weights.coreTitle, if (coreA.isNotEmpty() && coreA == coreB) 1.0 else similarity(coreA, coreB))
-        signals += SignalScore("token", weights.token, jaccard(tokens(a.title), tokens(b.title)))
-        val people = { s: DuplicateSubject ->
-            listOfNotNull(s.author, s.artist)
-                .map(ForkMergePlanner::normalize)
-                .filter { it.isNotBlank() }
-                .toSet()
-        }
-        val peopleA = people(a)
-        val peopleB = people(b)
-        if (peopleA.isNotEmpty() && peopleB.isNotEmpty()) signals += SignalScore("alias", weights.alias, jaccard(peopleA, peopleB))
-        signals += SignalScore("url", weights.url, similarity(slug(a.url), slug(b.url)))
-        if (a.chapterNumbers.isNotEmpty() && b.chapterNumbers.isNotEmpty()) {
-            signals += SignalScore("chapter", weights.chapter, jaccard(a.chapterNumbers, b.chapterNumbers))
-        }
-        if (weights.useTrackerMatching && a.trackerKeys.isNotEmpty() && b.trackerKeys.isNotEmpty()) {
-            signals += SignalScore("tracker", weights.tracker, if (a.trackerKeys.intersect(b.trackerKeys).isNotEmpty()) 1.0 else 0.0)
-        }
-        // Thumbnail hashing is not implemented in this run; it is never counted (documented gap).
+        val title = titleEvidence(ta, tb)
+        signals += SignalScore("title", 1.0, title.value)
+        var points = title.value * 100
 
-        val totalWeight = signals.sumOf { it.weight }
-        val raw = if (totalWeight <= 0.0) 0.0 else signals.sumOf { it.weight * it.similarity } / totalWeight
-        val score = (raw * 100).toInt().coerceIn(0, 100)
-        val blocked = weights.blockSequels && sequelMarker(a.title) != sequelMarker(b.title)
-        val (low, high) = if (a.mangaId <= b.mangaId) a.mangaId to b.mangaId else b.mangaId to a.mangaId
-        return DuplicateScore(low, high, score, signals, blocked, score >= weights.strongThreshold && !blocked)
+        val creators = creatorEvidence(low, high)
+        val creatorScale = scale(weights.alias, defaults.alias)
+        if (creators != null) {
+            signals += SignalScore("creators", creatorScale, creators)
+            points += if (creators > 0.0) 8.0 * creatorScale else -3.0 * creatorScale
+        }
+        val urlMatch = urlEvidence(low.url, high.url)
+        if (urlMatch) {
+            signals += SignalScore("url", scale(weights.url, defaults.url), 1.0)
+            points += 6.0 * scale(weights.url, defaults.url)
+        }
+        val overlap = chapterOverlap(low, high)
+        val chapterScale = scale(weights.chapter, defaults.chapter)
+        if (overlap != null) {
+            signals += SignalScore("chapter", chapterScale, overlap)
+            points += chapterPoints(overlap, low, high) * chapterScale
+        }
+        val coverClose = coverEvidence(low, high, weights)
+        if (coverClose != null) {
+            signals += SignalScore("cover", scale(weights.thumbnail, defaults.thumbnail), coverClose)
+            points += 10.0 * coverClose * scale(weights.thumbnail, defaults.thumbnail)
+        }
+
+        val corroborated = (creators ?: 0.0) > 0.0 || (overlap ?: 0.0) >= 0.5 || (coverClose ?: 0.0) >= 0.7
+        // One title inside the other ("Foo" / "Foo Side Story") is never enough on its own: a cap, whatever else agrees.
+        if (title.kind == TitleKind.CONTAINMENT) points = minOf(points, 72.0)
+        if (title.kind == TitleKind.FUZZY && !corroborated) points = minOf(points, 70.0)
+        val shortTitle = ta.base.replace(" ", "").length < 5
+        if (title.kind == TitleKind.EXACT && !corroborated && shortTitle) points = minOf(points, 80.0)
+
+        var conflict = ta.novel != tb.novel
+        if (weights.useTrackerMatching) {
+            val tracker = trackerEvidence(low, high)
+            if (tracker == TrackerResult.MATCH) {
+                signals += SignalScore("tracker", scale(weights.tracker, defaults.tracker), 1.0)
+                points = maxOf(points, if (title.kind == TitleKind.NONE) 78.0 else 92.0)
+            } else if (tracker == TrackerResult.CONFLICT) {
+                signals += SignalScore("tracker", scale(weights.tracker, defaults.tracker), 0.0)
+                conflict = true
+            }
+        }
+        if (conflict) points = minOf(points, 30.0)
+
+        val seasonDiffers = ta.effectiveOrdinal != tb.effectiveOrdinal
+        val blocked = weights.blockSequels && seasonDiffers
+        val sameFamily = title.kind == TitleKind.EXACT || title.kind == TitleKind.ALIAS
+        val relation =
+            if (conflict) {
+                PairRelation.CONFLICT
+            } else if (blocked && sameFamily) {
+                PairRelation.SERIES
+            } else {
+                PairRelation.DUPLICATE
+            }
+        val score = Math.round(points).toInt().coerceIn(0, 100)
+        val strong = score >= weights.strongThreshold && !blocked && !conflict
+        return DuplicateScore(low.mangaId, high.mangaId, score, signals, blocked, strong, relation)
+    }
+
+    private fun scale(
+        weight: Double,
+        default: Double,
+    ): Double = if (default <= 0.0) 0.0 else (weight / default).coerceIn(0.0, 3.0)
+
+    private fun titleEvidence(
+        a: SeriesTitle,
+        b: SeriesTitle,
+    ): TitleEvidence {
+        if (a.base.isEmpty() || b.base.isEmpty()) return TitleEvidence(TitleKind.NONE, 0.0)
+        val compactA = a.base.replace(" ", "")
+        val compactB = b.base.replace(" ", "")
+        if (compactA == compactB) return TitleEvidence(TitleKind.EXACT, 1.0)
+        val shared = a.allNames.map { it.replace(" ", "") }.toSet().intersect(b.allNames.map { it.replace(" ", "") }.toSet())
+        if (shared.any { it.length >= 4 }) return TitleEvidence(TitleKind.ALIAS, 0.93)
+        val numbersA = a.tokens.filter { t -> t.all { it.isDigit() } }.toSet()
+        val numbersB = b.tokens.filter { t -> t.all { it.isDigit() } }.toSet()
+        if (numbersA != numbersB) return TitleEvidence(TitleKind.NONE, similarity(a.base, b.base) * 0.4)
+        val setA = a.tokens.toSet()
+        val setB = b.tokens.toSet()
+        val (small, large) = if (setA.size <= setB.size) setA to setB else setB to setA
+        val containedWords = small.size >= 2 || small.joinToString("").length >= 8
+        if (small != large && large.containsAll(small) && containedWords) {
+            return TitleEvidence(TitleKind.CONTAINMENT, 0.60 + 0.12 * small.size / large.size)
+        }
+        val fuzzy = maxOf(similarity(a.base, b.base), similarity(compactA, compactB))
+        if (fuzzy >= 0.8 && minOf(compactA.length, compactB.length) >= 6) return TitleEvidence(TitleKind.FUZZY, fuzzy * 0.97)
+        return TitleEvidence(TitleKind.NONE, fuzzy * 0.6)
+    }
+
+    internal fun creatorKeys(subject: DuplicateSubject): Set<String> =
+        listOfNotNull(subject.author, subject.artist)
+            .flatMap { it.split(',', ';', '&', '/', '+') }
+            .map { name -> ForkMergePlanner.normalize(name).split(' ').filter { it.isNotEmpty() }.sorted().joinToString(" ") }
+            .filter { it.length >= 2 && it !in unknownCreators }
+            .toSet()
+
+    /** 1.0 when the two share a creator, 0.0 when both list creators and share none, null when either side is unknown. */
+    private fun creatorEvidence(
+        a: DuplicateSubject,
+        b: DuplicateSubject,
+    ): Double? {
+        val left = creatorKeys(a)
+        val right = creatorKeys(b)
+        if (left.isEmpty() || right.isEmpty()) return null
+        return if (left.intersect(right).isNotEmpty()) 1.0 else 0.0
+    }
+
+    private fun urlEvidence(
+        a: String,
+        b: String,
+    ): Boolean {
+        val left = slug(a)
+        return left.length >= 8 && left.any { it.isLetter() } && left == slug(b)
     }
 
     private fun slug(url: String): String =
         ForkMergePlanner.normalize(url.substringAfterLast('/').ifBlank { url.trimEnd('/').substringAfterLast('/') })
+
+    /** Share of the smaller chapter list that the other one also has; null unless both have at least 3 numbered chapters. */
+    private fun chapterOverlap(
+        a: DuplicateSubject,
+        b: DuplicateSubject,
+    ): Double? {
+        if (a.chapterNumbers.size < 3 || b.chapterNumbers.size < 3) return null
+        return a.chapterNumbers.intersect(b.chapterNumbers).size.toDouble() / minOf(a.chapterNumbers.size, b.chapterNumbers.size)
+    }
+
+    private fun chapterPoints(
+        overlap: Double,
+        a: DuplicateSubject,
+        b: DuplicateSubject,
+    ): Double {
+        if (overlap >= 0.8) return 8.0
+        if (overlap >= 0.5) return 4.0
+        // Two long lists that share (almost) no chapter number are weak evidence against, never a veto.
+        return if (overlap < 0.1 && a.chapterNumbers.size >= 20 && b.chapterNumbers.size >= 20) -4.0 else 0.0
+    }
+
+    /** 1.0 for an (almost) identical cover; null when either hash is missing or the covers differ (a cover never counts against). */
+    private fun coverEvidence(
+        a: DuplicateSubject,
+        b: DuplicateSubject,
+        weights: DuplicateWeights,
+    ): Double? {
+        val left = a.coverHash
+        val right = b.coverHash
+        if (!weights.useThumbnailHash || left == null || right == null) return null
+        val distance = CoverHash.distance(left, right)
+        return if (distance <= 6) 1.0 - distance / 12.0 else null
+    }
+
+    private enum class TrackerResult {
+        MATCH,
+        CONFLICT,
+        UNKNOWN,
+    }
+
+    private fun trackerEvidence(
+        a: DuplicateSubject,
+        b: DuplicateSubject,
+    ): TrackerResult {
+        if (a.trackerKeys.intersect(b.trackerKeys).isNotEmpty()) return TrackerResult.MATCH
+        val left = a.trackerKeys.groupBy({ it.substringBefore(':') }, { it.substringAfter(':') })
+        val right = b.trackerKeys.groupBy({ it.substringBefore(':') }, { it.substringAfter(':') })
+        val sameTrackerDifferentRemote = left.keys.intersect(right.keys).isNotEmpty()
+        return if (sameTrackerDifferentRemote) TrackerResult.CONFLICT else TrackerResult.UNKNOWN
+    }
 
     fun <T> jaccard(
         a: Set<T>,
@@ -192,26 +360,36 @@ object ForkDuplicateScorer {
     }
 
     /**
-     * Candidate pairs by blocking: subjects sharing a core-title prefix (first 4 chars) or a token are compared;
-     * each block is capped so a huge library never becomes a quadratic comparison.
+     * Candidate pairs by blocking. Two subjects are compared when they share an exact name (title or alternative
+     * title), a tracker entry, a 5-letter title prefix or a longer word. A block larger than [blockCap] is a common
+     * word and is skipped, so a huge library never becomes a quadratic comparison; exact names are always compared.
      */
     fun candidatePairs(
         subjects: List<DuplicateSubject>,
         blockCap: Int = 200,
     ): Set<Pair<Int, Int>> {
         val blocks = HashMap<String, MutableList<Int>>()
+        val exact = HashSet<String>()
         subjects.forEach { s ->
-            val core = coreTitle(s.title)
-            if (core.length >= 2) blocks.getOrPut("c:" + core.take(4)) { mutableListOf() }.add(s.mangaId)
-            tokens(s.title).filter { it.length >= 4 }.forEach { blocks.getOrPut("t:$it") { mutableListOf() }.add(s.mangaId) }
+            val parsed = s.series
+            parsed.allNames.map { it.replace(" ", "") }.filter { it.length >= 3 }.forEach { name ->
+                blocks.getOrPut("n:" + parsed.novel + name) { mutableListOf() }.add(s.mangaId)
+                exact += "n:" + parsed.novel + name
+            }
+            val compact = parsed.base.replace(" ", "")
+            if (compact.length >= 5) blocks.getOrPut("p:" + compact.take(5)) { mutableListOf() }.add(s.mangaId)
+            (parsed.tokens + parsed.aliases.flatMap { it.split(' ') }).filter { it.length >= 4 }.toSet().forEach {
+                blocks.getOrPut("t:$it") { mutableListOf() }.add(s.mangaId)
+            }
+            s.trackerKeys.forEach { blocks.getOrPut("k:$it") { mutableListOf() }.add(s.mangaId) }
         }
         val pairs = HashSet<Pair<Int, Int>>()
-        blocks.values.forEach { ids ->
-            val capped = ids.distinct().take(blockCap)
-            for (i in capped.indices) {
-                for (j in i + 1 until capped.size) {
-                    val (x, y) = if (capped[i] < capped[j]) capped[i] to capped[j] else capped[j] to capped[i]
-                    pairs += x to y
+        blocks.forEach { (key, members) ->
+            val ids = members.distinct()
+            if (ids.size > blockCap && key !in exact) return@forEach
+            for (i in ids.indices) {
+                for (j in i + 1 until ids.size) {
+                    pairs += minOf(ids[i], ids[j]) to maxOf(ids[i], ids[j])
                 }
             }
         }
@@ -251,6 +429,31 @@ class ForkDuplicateService(
                 .toList()
         }
     }
+
+    /**
+     * The whole-library auto-merge plan: duplicate groups and season families. Needs only the duplicates switch; setting 1068
+     * keeps governing the background [suggestions] list. Borderline groups are left out unless asked for.
+     */
+    fun autoMergePlan(
+        limit: Int = 200,
+        includeBorderline: Boolean = true,
+    ): AutoMergePlan {
+        gate.require(Feature.DUPLICATES)
+        val w = weights()
+        val (subjects, ignored) = dbTransaction { librarySubjects() to ignoredPairs() }
+        val plan = ForkAutoMergePlanner.plan(subjects, ignored, w, if (w.useThumbnailHash) ::storedCoverHash else null)
+        val cap = limit.coerceIn(1, 1000)
+        val groups = plan.groups.filter { includeBorderline || it.bucket != AutoMergeBucket.BORDERLINE }.take(cap)
+        return plan.copy(groups = groups, families = plan.families.take(cap))
+    }
+
+    /** Hash of the cover that is already stored for a library manga; never fetches from the network. */
+    private fun storedCoverHash(mangaId: Int): Long? =
+        coverHashes.getOrPut(mangaId) {
+            runCatching {
+                runBlocking { ThumbnailDownloadHelper.getImage(mangaId).first.use { it.readBytes() } }
+            }.getOrNull()?.let(CoverHash::ofBytes) ?: NO_HASH
+        }.takeIf { it != NO_HASH }
 
     /** Auto-merge suggestions: strong, not sequel-blocked (setting 1068 must be on). */
     fun suggestions(limit: Int = 50): List<DuplicateScore> {
@@ -334,11 +537,16 @@ class ForkDuplicateService(
                 url = row[MangaTable.url],
                 chapterNumbers = numbers[id].orEmpty().filter { it >= 0f }.toSet(),
                 trackerKeys = trackers[id].orEmpty().toSet(),
+                sourceId = row[MangaTable.sourceReference],
+                description = row[MangaTable.description],
+                chapterCount = numbers[id].orEmpty().size,
             )
         }
     }
 
     companion object {
         val default by lazy { ForkDuplicateService() }
+        private const val NO_HASH = Long.MIN_VALUE + 1
+        private val coverHashes = ConcurrentHashMap<Int, Long>()
     }
 }
