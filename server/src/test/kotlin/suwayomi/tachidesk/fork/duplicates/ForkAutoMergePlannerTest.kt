@@ -79,7 +79,8 @@ class ForkAutoMergePlannerTest {
     @Test
     fun `seasons that keep counting get no offset`() {
         val result = plan(listOf(subject(1, "Tower of God", 10, 79), subject(2, "Tower of God 2", 10, 70, start = 80)))
-        assertEquals(listOf(0f, 0f), result.families.single().members.map { it.suggestedOffset })
+        val offsets = result.families.single().members.map { it.suggestedOffset }
+        assertEquals(listOf(0f, 0f), offsets)
     }
 
     @Test
@@ -93,7 +94,8 @@ class ForkAutoMergePlannerTest {
                 ),
             )
         assertEquals(1, result.groups.size)
-        assertEquals(listOf(1, 2), result.groups.single().members.map { it.mangaId })
+        val grouped = result.groups.single().members.map { it.mangaId }
+        assertEquals(listOf(1, 2), grouped)
         val family = result.families.single()
         assertEquals(3, family.members.size)
         assertEquals(listOf(1, 3), family.members.filter { it.defaultSelected }.map { it.member.mangaId })
