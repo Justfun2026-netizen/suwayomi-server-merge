@@ -29,6 +29,8 @@ data class SeriesTitle(
     val novel: Boolean,
     /** True when the season number is just a trailing number ("Foo 2"), not a marker word ("Season 2", "S2"). */
     val bareOrdinal: Boolean = false,
+    /** Numeric id written at the end of the name ("... - [12345]"); the same id means the same manga. */
+    val folderId: String? = null,
 ) {
     /** A title without a marker is the first season. */
     val effectiveOrdinal: Int get() = ordinal ?: 1
@@ -44,6 +46,7 @@ data class SeriesTitle(
 
 object ForkSeriesTitle {
     private val bracketPattern = Regex("[(\\[{\\uFF08\\u3010\\u300C][^)\\]}\\uFF09\\u3011\\u300D]*[)\\]}\\uFF09\\u3011\\u300D]")
+    private val folderIdPattern = Regex("\\[(\\d{3,})_?\\]\\s*$")
     private val apostrophes = Regex("['\\u2019\\u2018`\\u00B4]")
     private val compactMarker = Regex("^(s|season|part|pt|vol|volume|book|arc|cour|series)(\\d{1,2})$")
     private val ordinalSuffix = Regex("^(\\d{1,2})(st|nd|rd|th)$")
@@ -78,7 +81,9 @@ object ForkSeriesTitle {
     ): SeriesTitle {
         var novel = false
         val aliases = LinkedHashSet<String>()
-        val prepared = Normalizer.normalize(raw, Normalizer.Form.NFKC).replace(apostrophes, "")
+        val normalized = Normalizer.normalize(raw, Normalizer.Form.NFKC).replace(apostrophes, "")
+        val folderId = folderIdPattern.find(normalized)?.groupValues?.get(1)?.trimStart('0')?.ifEmpty { "0" }
+        val prepared = if (folderId == null) normalized else normalized.replace(folderIdPattern, "")
         // A bracket group is dropped when it is only noise, kept in place when it is a marker ("(Season 2)"),
         // and otherwise remembered as an alternative title ("(Kami no Tou)").
         val outside =
@@ -126,7 +131,7 @@ object ForkSeriesTitle {
         descriptionAliases.map { split(it).joinToString(" ") }.filter { it.length >= 3 }.forEach { aliases += it }
         val base = kept.joinToString(" ")
         aliases.remove(base)
-        return SeriesTitle(raw, base, ordinal, aliases, novel, bare)
+        return SeriesTitle(raw, base, ordinal, aliases, novel, bare, folderId)
     }
 
     /** Alternative titles listed in a description ("Alternative names: ...", "Also known as: ..."). */

@@ -235,10 +235,24 @@ object ForkDuplicateScorer {
                 conflict = true
             }
         }
+        val idA = ta.folderId
+        val idB = tb.folderId
+        val sameId = idA != null && idA == idB
+        if (idA != null && idB != null) {
+            if (sameId) {
+                signals += SignalScore("id", 1.0, 1.0)
+                points = maxOf(points, if (title.kind == TitleKind.NONE) 90.0 else 96.0)
+            } else {
+                // Two different ids on near-identical titles are two manga: never strong, and only reviewable when the titles are the same.
+                signals += SignalScore("id", 1.0, 0.0)
+                points = minOf(points, if (title.kind == TitleKind.EXACT) 84.0 else 70.0)
+            }
+        }
         if (conflict) points = minOf(points, 30.0)
 
         val seasonDiffers = ta.effectiveOrdinal != tb.effectiveOrdinal
-        val blocked = weights.blockSequels && seasonDiffers
+        // The same id is the same manga, whatever the title says about seasons.
+        val blocked = weights.blockSequels && seasonDiffers && !sameId
         val sameFamily = title.kind == TitleKind.EXACT || title.kind == TitleKind.ALIAS
         val relation =
             if (conflict) {
@@ -422,6 +436,10 @@ object ForkDuplicateScorer {
                 blocks.getOrPut("t:$it") { mutableListOf() }.add(s.mangaId)
             }
             s.trackerKeys.forEach { blocks.getOrPut("k:$it") { mutableListOf() }.add(s.mangaId) }
+            parsed.folderId?.let {
+                blocks.getOrPut("i:$it") { mutableListOf() }.add(s.mangaId)
+                exact += "i:$it"
+            }
         }
         val pairs = HashSet<Pair<Int, Int>>()
         blocks.forEach { (key, members) ->
