@@ -495,10 +495,13 @@ class ForkDuplicateService(
     fun autoMergePlan(
         limit: Int = 200,
         includeBorderline: Boolean = true,
+        mangaIds: List<Int>? = null,
     ): AutoMergePlan {
         gate.require(Feature.DUPLICATES)
         val w = weights()
-        val (subjects, ignored) = dbTransaction { librarySubjects() to ignoredPairs() }
+        val (all, ignored) = dbTransaction { librarySubjects() to ignoredPairs() }
+        val wanted = mangaIds?.toSet()
+        val subjects = if (wanted == null) all else all.filter { it.mangaId in wanted }
         val plan = ForkAutoMergePlanner.plan(subjects, ignored, w, if (w.useThumbnailHash) ::storedCoverHash else null)
         val cap = limit.coerceIn(1, 1000)
         val groups = plan.groups.filter { includeBorderline || it.bucket != AutoMergeBucket.BORDERLINE }.take(cap)

@@ -220,7 +220,9 @@ class ForkMaintenanceQuery {
     fun autoMergePlan(
         limit: Int? = null,
         includeBorderline: Boolean? = null,
-    ): ForkAutoMergePlanType = ForkDuplicateService.default.autoMergePlan(limit ?: 200, includeBorderline ?: true).toType()
+        /** Only these library entries are compared with each other; null scans the whole library. */
+        mangaIds: List<Int>? = null,
+    ): ForkAutoMergePlanType = ForkDuplicateService.default.autoMergePlan(limit ?: 200, includeBorderline ?: true, mangaIds).toType()
 
     @RequireAuth
     fun reindexLastReport(): ForkReindexReportType? = ForkReindexService.default.lastReport()?.toType()
