@@ -82,7 +82,8 @@ object ForkSeriesTitle {
         var novel = false
         val aliases = LinkedHashSet<String>()
         val normalized = Normalizer.normalize(raw, Normalizer.Form.NFKC).replace(apostrophes, "")
-        val folderId = folderIdPattern.find(normalized)?.groupValues?.get(1)?.trimStart('0')?.ifEmpty { "0" }
+        val idMatch = folderIdPattern.find(normalized)
+        val folderId = idMatch?.let { it.groupValues[1].trimStart('0').ifEmpty { "0" } }
         val prepared = if (folderId == null) normalized else normalized.replace(folderIdPattern, "")
         // A bracket group is dropped when it is only noise, kept in place when it is a marker ("(Season 2)"),
         // and otherwise remembered as an alternative title ("(Kami no Tou)").
