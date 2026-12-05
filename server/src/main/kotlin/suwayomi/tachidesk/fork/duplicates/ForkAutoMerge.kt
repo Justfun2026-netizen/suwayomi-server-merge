@@ -238,14 +238,21 @@ object ForkAutoMergePlanner {
             return root
         }
 
+        // A name links entries only when it is somebody's base title or a longer alternative title; one bracket word
+        // that many titles carry ("(springtime)") links nothing.
         val byName = HashMap<String, MutableList<Int>>()
+        val linking = HashSet<String>()
         subjects.forEachIndexed { index, subject ->
             val parsed = subject.series
-            parsed.allNames.map { it.replace(" ", "") }.filter { it.length >= 4 }.forEach {
-                byName.getOrPut("${parsed.novel}|$it") { mutableListOf() }.add(index)
+            parsed.allNames.filter { it.replace(" ", "").length >= 4 }.forEach { name ->
+                val key = "${parsed.novel}|${name.replace(" ", "")}"
+                byName.getOrPut(key) { mutableListOf() }.add(index)
+                if (name == parsed.base || (name.contains(' ') && name.length >= 8)) linking += key
             }
         }
-        byName.values.forEach { indexes -> indexes.drop(1).forEach { parent[find(it)] = find(indexes.first()) } }
+        byName.filterKeys { it in linking }.values.forEach { indexes ->
+            indexes.drop(1).forEach { parent[find(it)] = find(indexes.first()) }
+        }
 
         val grouped = subjects.indices.groupBy { find(it) }
         val components = grouped.values.filter { it.size in 2..MAX_FAMILY_SIZE }
@@ -266,6 +273,11 @@ object ForkAutoMergePlanner {
             }
         val ordinals = linked.map { it.series.effectiveOrdinal }.toSortedSet()
         if (ordinals.size < 2) return null
+        // Bare trailing numbers ("Foo 2", "Foo 5") are only believed as seasons when the plain title is there too;
+        // otherwise they are just numbered titles that must never be merged.
+        val hasPlain = linked.any { it.series.ordinal == null }
+        val allMarked = linked.all { it.series.ordinal == null || !it.series.bareOrdinal }
+        if (!hasPlain && !allMarked) return null
 
         val best = compareByDescending<DuplicateSubject> { it.chapterCount }.thenBy { it.mangaId }
         val primaries = ordinals.map { ordinal -> linked.filter { it.series.effectiveOrdinal == ordinal }.sortedWith(best).first() }

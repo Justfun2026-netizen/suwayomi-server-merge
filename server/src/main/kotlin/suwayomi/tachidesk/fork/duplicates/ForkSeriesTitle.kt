@@ -27,11 +27,16 @@ data class SeriesTitle(
     val aliases: Set<String>,
     /** True for light novel / novel markers; a novel never matches a comic. */
     val novel: Boolean,
+    /** True when the season number is just a trailing number ("Foo 2"), not a marker word ("Season 2", "S2"). */
+    val bareOrdinal: Boolean = false,
 ) {
     /** A title without a marker is the first season. */
     val effectiveOrdinal: Int get() = ordinal ?: 1
 
     val tokens: List<String> get() = if (base.isEmpty()) emptyList() else base.split(' ')
+
+    /** Sorted words of the base title and its alternative titles; equal for "Foo (Bar)" and "FOO BAR". */
+    val wordBag: List<String> get() = (tokens + aliases.flatMap { it.split(' ') }).sorted()
 
     /** Every normalized name this title can be found under. */
     val allNames: Set<String> get() = if (base.isEmpty()) aliases else aliases + base
@@ -105,6 +110,7 @@ object ForkSeriesTitle {
 
         val kept = ArrayList<String>()
         var ordinal: Int? = null
+        var bare = false
         var i = 0
         while (i < trimmed.size) {
             val consumed = markerAt(trimmed, i, kept)
@@ -113,13 +119,14 @@ object ForkSeriesTitle {
                 i++
             } else {
                 ordinal = consumed.first
+                bare = consumed.second == 1 && !compactMarker.matches(trimmed[i])
                 i += consumed.second
             }
         }
         descriptionAliases.map { split(it).joinToString(" ") }.filter { it.length >= 3 }.forEach { aliases += it }
         val base = kept.joinToString(" ")
         aliases.remove(base)
-        return SeriesTitle(raw, base, ordinal, aliases, novel)
+        return SeriesTitle(raw, base, ordinal, aliases, novel, bare)
     }
 
     /** Alternative titles listed in a description ("Alternative names: ...", "Also known as: ..."). */
