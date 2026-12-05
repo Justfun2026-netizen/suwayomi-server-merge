@@ -128,8 +128,38 @@ object ForkDuplicateScorer {
         EXACT,
         ALIAS,
         CONTAINMENT,
+        TRUNCATED,
         FUZZY,
         NONE,
+    }
+
+    /** Folder and source titles are often cut at about 100 characters; a long title that starts the other one is a cut copy. */
+    private const val TRUNCATED_MIN_LENGTH = 40
+
+    private fun isTruncatedCopy(
+        compactA: String,
+        compactB: String,
+    ): Boolean {
+        val (short, long) = if (compactA.length <= compactB.length) compactA to compactB else compactB to compactA
+        return short.length >= TRUNCATED_MIN_LENGTH && long.startsWith(short)
+    }
+
+    /**
+     * Two titles are linked by a shared name only through a base title ("Tower of God" / "Kami no Tou" when one entry
+     * is called "Tower of God (Kami no Tou)") or through a longer alternative title. A single bracket word that both
+     * titles happen to carry is not an identity.
+     */
+    private fun aliasLink(
+        a: SeriesTitle,
+        b: SeriesTitle,
+    ): Boolean {
+        val namesA = a.allNames.associateBy { it.replace(" ", "") }
+        val namesB = b.allNames.associateBy { it.replace(" ", "") }
+        return namesA.keys.intersect(namesB.keys).any { key ->
+            val viaBase = a.base.replace(" ", "") == key || b.base.replace(" ", "") == key
+            val multiWord = namesA.getValue(key).contains(' ') && key.length >= 8
+            key.length >= 4 && (viaBase || multiWord)
+        }
     }
 
     private data class TitleEvidence(
@@ -189,7 +219,8 @@ object ForkDuplicateScorer {
         val corroborated = (creators ?: 0.0) > 0.0 || (overlap ?: 0.0) >= 0.5 || (coverClose ?: 0.0) >= 0.7
         // One title inside the other ("Foo" / "Foo Side Story") is never enough on its own: a cap, whatever else agrees.
         if (title.kind == TitleKind.CONTAINMENT) points = minOf(points, 72.0)
-        if (title.kind == TitleKind.FUZZY && !corroborated) points = minOf(points, 70.0)
+        val unproven = title.kind == TitleKind.FUZZY || title.kind == TitleKind.TRUNCATED
+        if (unproven && !corroborated) points = minOf(points, 70.0)
         val shortTitle = ta.base.replace(" ", "").length < 5
         if (title.kind == TitleKind.EXACT && !corroborated && shortTitle) points = minOf(points, 80.0)
 
@@ -235,13 +266,14 @@ object ForkDuplicateScorer {
         val compactA = a.base.replace(" ", "")
         val compactB = b.base.replace(" ", "")
         if (compactA == compactB) return TitleEvidence(TitleKind.EXACT, 1.0)
-        val namesA = a.allNames.map { it.replace(" ", "") }.toSet()
-        val namesB = b.allNames.map { it.replace(" ", "") }.toSet()
-        val shared = namesA.intersect(namesB)
-        if (shared.any { it.length >= 4 }) return TitleEvidence(TitleKind.ALIAS, 0.93)
-        val numbersA = a.tokens.filter { t -> t.all { it.isDigit() } }.toSet()
-        val numbersB = b.tokens.filter { t -> t.all { it.isDigit() } }.toSet()
+        if (aliasLink(a, b)) return TitleEvidence(TitleKind.ALIAS, 0.93)
+        // Same words with the bracket text read as plain words ("Foo (Bar)" / "FOO BAR") are the same title.
+        if (a.aliases.isNotEmpty() != b.aliases.isNotEmpty() && a.wordBag == b.wordBag) return TitleEvidence(TitleKind.EXACT, 0.97)
+        // Any token with a digit in it ("43by", "2nd", "100") must match exactly; one digit apart is not a typo.
+        val numbersA = a.tokens.filter { t -> t.any { it.isDigit() } }.toSet()
+        val numbersB = b.tokens.filter { t -> t.any { it.isDigit() } }.toSet()
         if (numbersA != numbersB) return TitleEvidence(TitleKind.NONE, similarity(a.base, b.base) * 0.4)
+        if (isTruncatedCopy(compactA, compactB)) return TitleEvidence(TitleKind.TRUNCATED, 0.90)
         val setA = a.tokens.toSet()
         val setB = b.tokens.toSet()
         val (small, large) = if (setA.size <= setB.size) setA to setB else setB to setA
