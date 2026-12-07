@@ -27,6 +27,10 @@ data class AutoMergeMember(
     val lastChapter: Float?,
     /** Season/part number written in the title, null when the title states none. */
     val ordinal: Int?,
+    val hasThumbnail: Boolean = false,
+    val thumbnailLastFetched: Long = 0L,
+    /** Chapter number offset for a SEQUENCE group (numbered parts that each restart at chapter 1); 0 otherwise. */
+    val suggestedOffset: Float = 0f,
 )
 
 data class AutoMergePair(
@@ -51,6 +55,8 @@ data class AutoMergeGroup(
     val reasons: List<String> = emptyList(),
     /** What speaks against it or needs a look. */
     val warnings: List<String> = emptyList(),
+    /** SEQUENCE when every member is a different numbered part of one series, MIRROR when they are copies of the same content. */
+    val recommendedMode: String = "MIRROR",
 )
 
 data class SeriesFamilyMember(
@@ -158,6 +164,8 @@ object ForkAutoMergePlanner {
             subject.chapterCount,
             subject.chapterNumbers.maxOrNull(),
             subject.series.ordinal,
+            subject.hasThumbnail,
+            subject.thumbnailLastFetched,
         )
 
     /**
@@ -190,6 +198,9 @@ object ForkAutoMergePlanner {
         weights: DuplicateWeights,
     ): AutoMergeGroup {
         val members = ordered(group.members, matcher, byId)
+        val partKeys = members.map { matcher.partOrder(it.title) }
+        val sequence = members.size >= 2 && partKeys.toSet().size == partKeys.size
+        val offsets = if (sequence) suggestOffsets(members) else emptyMap()
         val pairs = ArrayList<AutoMergePair>()
         val evidence = ArrayList<PairEvidence>()
         val sorted = group.members.sorted()
@@ -209,7 +220,7 @@ object ForkAutoMergePlanner {
                 }
             }
         return AutoMergeGroup(
-            members = members.map { member(it) },
+            members = members.map { member(it).copy(suggestedOffset = offsets[it.mangaId] ?: 0f) },
             score = group.score,
             bucket = if (strong) AutoMergeBucket.STRONG else AutoMergeBucket.LIKELY,
             pairs = pairs,
@@ -221,6 +232,7 @@ object ForkAutoMergePlanner {
                     .take(6)
                     .ifEmpty { listOf("Possible duplicate group") },
             warnings = warnings,
+            recommendedMode = if (sequence) "SEQUENCE" else "MIRROR",
         )
     }
 

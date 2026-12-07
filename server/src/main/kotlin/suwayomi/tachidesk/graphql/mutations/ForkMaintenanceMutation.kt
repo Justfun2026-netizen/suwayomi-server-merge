@@ -21,6 +21,7 @@ import suwayomi.tachidesk.fork.maintenance.ReindexAdoption
 import suwayomi.tachidesk.fork.maintenance.ReindexReport
 import suwayomi.tachidesk.graphql.directives.RequireAuth
 import suwayomi.tachidesk.graphql.types.ReindexAdoptMode
+import suwayomi.tachidesk.manga.impl.MangaList
 import suwayomi.tachidesk.server.JavalinSetup.future
 import java.util.concurrent.CompletableFuture
 
@@ -50,6 +51,11 @@ data class ForkAutoMergeMemberType(
     val chapterCount: Int,
     val lastChapter: Double?,
     val ordinal: Int?,
+    /** Path of the cover image, null when the manga has none. */
+    val thumbnailUrl: String?,
+    val thumbnailUrlLastFetched: Long?,
+    /** Chapter number offset that makes a numbered part continue where the previous one ended (SEQUENCE groups). */
+    val suggestedOffset: Double,
 )
 
 data class ForkAutoMergePairType(
@@ -69,6 +75,8 @@ data class ForkAutoMergeGroupType(
     val suggestedTitle: String,
     val reasons: List<String>,
     val warnings: List<String>,
+    /** SEQUENCE (numbered parts, chained with offsets) or MIRROR (copies of the same series). */
+    val recommendedMode: String,
 )
 
 data class ForkSeriesFamilyMemberType(
@@ -153,7 +161,17 @@ internal fun DuplicateScore.toType() =
     )
 
 internal fun AutoMergeMember.toType() =
-    ForkAutoMergeMemberType(mangaId, sourceId.toString(), title, chapterCount, lastChapter?.toDouble(), ordinal)
+    ForkAutoMergeMemberType(
+        mangaId,
+        sourceId.toString(),
+        title,
+        chapterCount,
+        lastChapter?.toDouble(),
+        ordinal,
+        if (hasThumbnail) MangaList.proxyThumbnailUrl(mangaId) else null,
+        thumbnailLastFetched,
+        suggestedOffset.toDouble(),
+    )
 
 internal fun SeriesFamilyMember.toType() = ForkSeriesFamilyMemberType(member.toType(), ordinal, suggestedOffset.toDouble(), defaultSelected)
 
@@ -168,6 +186,7 @@ internal fun AutoMergePlan.toType() =
                 group.suggestedTitle,
                 group.reasons,
                 group.warnings,
+                group.recommendedMode,
             )
         },
         families.map { family ->

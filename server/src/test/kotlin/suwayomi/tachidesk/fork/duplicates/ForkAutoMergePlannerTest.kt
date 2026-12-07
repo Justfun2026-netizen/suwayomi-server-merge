@@ -47,6 +47,9 @@ class ForkAutoMergePlannerTest {
         assertEquals(AutoMergeBucket.STRONG, group.bucket)
         assertEquals(listOf(1, 2, 3), group.members.map { it.mangaId })
         assertEquals(3, group.pairs.size)
+        assertEquals("MIRROR", group.recommendedMode)
+        assertEquals("Dungeon Reset", group.suggestedTitle)
+        assertTrue(group.reasons.isNotEmpty())
     }
 
     @Test
@@ -68,6 +71,8 @@ class ForkAutoMergePlannerTest {
             )
         val group = result.groups.single()
         assertEquals(listOf(3, 2, 1), group.members.map { it.mangaId })
+        assertEquals("SEQUENCE", group.recommendedMode)
+        assertEquals(listOf(0f, 5f, 10f), group.members.map { it.suggestedOffset })
         assertTrue(result.families.isEmpty())
     }
 

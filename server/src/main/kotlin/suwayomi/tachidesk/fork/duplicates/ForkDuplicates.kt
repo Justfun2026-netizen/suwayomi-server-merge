@@ -103,6 +103,9 @@ data class DuplicateSubject(
     /** 64-bit perceptual hash of the stored cover, or null when it is unknown or could not be decoded. */
     val coverHash: Long? = null,
     val chapterCount: Int = chapterNumbers.size,
+    /** Whether the manga has a cover, and when it was last fetched (for the review screens; not used for matching). */
+    val hasThumbnail: Boolean = false,
+    val thumbnailLastFetched: Long = 0L,
 ) {
     /** The title split into base / season / alternative titles, parsed once per subject. */
     val series: SeriesTitle by lazy { ForkSeriesTitle.parse(title, ForkSeriesTitle.descriptionAliases(description)) }
@@ -344,6 +347,8 @@ class ForkDuplicateService(
                 sourceId = row[MangaTable.sourceReference],
                 description = row[MangaTable.description],
                 chapterCount = numbers[id].orEmpty().size,
+                hasThumbnail = !row[MangaTable.thumbnail_url].isNullOrBlank(),
+                thumbnailLastFetched = row[MangaTable.thumbnailUrlLastFetched],
             )
         }
     }
