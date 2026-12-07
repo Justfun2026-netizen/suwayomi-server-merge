@@ -117,13 +117,6 @@ jobs:
           path.write_text(text.replace(moving, pinned), encoding="utf-8")
           PY
 
-      - name: TEMP ktlint format diff
-        continue-on-error: true
-        run: |
-          ./gradlew ktlintFormat || true
-          git diff --stat
-          git diff | sed 's/^/EPD|/'
-
       - name: ktlint, shadowJar and tests
         run: ./gradlew ktlintCheck :server:shadowJar test --stacktrace
 

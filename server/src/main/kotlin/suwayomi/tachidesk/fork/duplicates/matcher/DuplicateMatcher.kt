@@ -76,7 +76,11 @@ data class MatcherConfig(
     val mergeSameSourceParts: Boolean = true,
 )
 
-class Reason(val signal: String, val llr: Double, val detail: String)
+class Reason(
+    val signal: String,
+    val llr: Double,
+    val detail: String,
+)
 
 class PairEvidence(
     val score: Int,
@@ -126,18 +130,22 @@ object CoverHash {
                 val xb = max(xa + 1, x0 + (cx + 1) * w / 9)
                 var sum = 0L
                 var n = 0
-                for (y in ya until yb) for (x in xa until xb) {
-                    sum += luma(x, y)
-                    n++
+                for (y in ya until yb) {
+                    for (x in xa until xb) {
+                        sum += luma(x, y)
+                        n++
+                    }
                 }
                 cells[cy][cx] = if (n == 0) 0.0 else sum.toDouble() / n
             }
         }
         var bits = 0L
         var i = 0
-        for (cy in 0 until 8) for (cx in 0 until 8) {
-            if (cells[cy][cx] > cells[cy][cx + 1]) bits = bits or (1L shl i)
-            i++
+        for (cy in 0 until 8) {
+            for (cx in 0 until 8) {
+                if (cells[cy][cx] > cells[cy][cx + 1]) bits = bits or (1L shl i)
+                i++
+            }
         }
         return bits
     }
@@ -255,7 +263,13 @@ class DuplicateMatcher(
     }
 
     private fun bracketKey(inner: String): String =
-        Normalizer.normalize(inner, Normalizer.Form.NFKC).lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.joinToString(" ")
+        Normalizer
+            .normalize(inner, Normalizer.Form.NFKC)
+            .lowercase(Locale.ROOT)
+            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter {
+                it.isNotEmpty()
+            }.joinToString(" ")
 
     private fun findCommonTags(profiles: List<MatchProfile>): Set<String> {
         val rests = HashMap<String, MutableSet<String>>()
@@ -267,7 +281,14 @@ class DuplicateMatcher(
                 val key = bracketKey(m.value.substring(1, m.value.length - 1))
                 if (key.isEmpty() || key.all { it.isDigit() || it == ' ' } || key.split(' ').size > 3 || !seen.add(key)) continue
                 counts.merge(key, 1, Int::plus)
-                rests.getOrPut(key) { HashSet() } += NUMBER_ANYWHERE.replace(t.replace(m.value, " "), " ").replace(Regex("[^\\p{L}\\s]"), "").replace(Regex("\\s+"), " ").trim()
+                rests.getOrPut(key) { HashSet() } +=
+                    NUMBER_ANYWHERE
+                        .replace(
+                            t.replace(m.value, " "),
+                            " ",
+                        ).replace(Regex("[^\\p{L}\\s]"), "")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
             }
         }
         return counts.filter { (k, n) -> n >= 3 && (rests[k]?.size ?: 0) >= 3 }.keys
@@ -288,7 +309,25 @@ class DuplicateMatcher(
         val maxDf = max(3, libSize / 20)
         preps =
             built.map { p ->
-                Prep(p.p, p.primary, p.alts, p.creators, p.creatorsCjk, p.shingles.filter { (shingleDf[it] ?: 0) <= maxDf }.toSet(), p.slug, p.uuid, p.stems, p.labels, p.creatorInferred, p.truncated, p.flat, p.body)
+                Prep(
+                    p.p,
+                    p.primary,
+                    p.alts,
+                    p.creators,
+                    p.creatorsCjk,
+                    p.shingles
+                        .filter {
+                            (shingleDf[it] ?: 0) <= maxDf
+                        }.toSet(),
+                    p.slug,
+                    p.uuid,
+                    p.stems,
+                    p.labels,
+                    p.creatorInferred,
+                    p.truncated,
+                    p.flat,
+                    p.body,
+                )
             }
         byId = preps.associateBy { it.p.id }
         markPlaceholderCovers()
@@ -322,7 +361,16 @@ class DuplicateMatcher(
 
     private fun romajiFold(t: String): String =
         if (t.all { it in 'a'..'z' }) {
-            t.replace("tsu", "tu").replace("ou", "o").replace("oo", "o").replace("uu", "u").replace("sh", "s").replace("ch", "c").replace("ji", "zi")
+            t
+                .replace(
+                    "tsu",
+                    "tu",
+                ).replace("ou", "o")
+                .replace("oo", "o")
+                .replace("uu", "u")
+                .replace("sh", "s")
+                .replace("ch", "c")
+                .replace("ji", "zi")
         } else {
             t
         }
@@ -337,14 +385,20 @@ class DuplicateMatcher(
             b == Character.UnicodeBlock.KATAKANA_PHONETIC_EXTENSIONS
     }
 
-
     /** Folder / gallery names carry a numeric id ("Title - [1234567]") and sometimes an empty creator ("- Title"); neither is part of the title. */
-    private fun cleanTitle(raw: String): String = ID_TAG.replace(raw, "").trimEnd().let { t -> if (t.startsWith("-")) t.trimStart('-', ' ') else t }
+    private fun cleanTitle(raw: String): String =
+        ID_TAG.replace(raw, "").trimEnd().let { t -> if (t.startsWith("-")) t.trimStart('-', ' ') else t }
 
     private fun parseTitle(rawInput: String): Title {
         var s = cleanTitle(Normalizer.normalize(rawInput, Normalizer.Form.NFKC)).lowercase(Locale.ROOT)
         // "Title-2", "Title (2)", "Title - copy": a folder/duplicate copy marker, not a season number
-        COPY_SUFFIX.find(s)?.let { m -> if (m.range.first > 0 && s.substring(0, m.range.first).isNotBlank()) s = s.substring(0, m.range.first) }
+        COPY_SUFFIX.find(s)?.let { m ->
+            if (m.range.first > 0 &&
+                s.substring(0, m.range.first).isNotBlank()
+            ) {
+                s = s.substring(0, m.range.first)
+            }
+        }
         // "[Author] Title" / "[Circle] Title": a leading square-bracket tag names the author or group, not the work
         LEADING_TAG.find(s)?.let { m -> if (s.substring(m.range.last + 1).count(Char::isLetter) >= 2) s = s.substring(m.range.last + 1) }
         var format: Format? = null
@@ -399,16 +453,19 @@ class DuplicateMatcher(
                     ordinal = num
                     i += 2
                 }
+
                 // "2nd season", "second season"
                 (ordWord != null || w.matches(Regex("\\d+(st|nd|rd|th)"))) && next in ORDINAL_MARKERS -> {
                     ordinal = ordWord ?: w.takeWhile { it.isDigit() }.toInt()
                     i += 2
                 }
+
                 i == words.size - 1 && kept.isNotEmpty() && (w.toIntOrNull()?.let { it in 2..19 } == true || w in ROMAN_ORDINALS) &&
                     kept.last().toIntOrNull() == null -> {
                     ordinal = ordinalValue(w)
                     i++
                 }
+
                 else -> {
                     kept += w
                     i++
@@ -484,7 +541,12 @@ class DuplicateMatcher(
             // taken from the raw text so that the double spaces of a double title survive
             val tail = raw.substring(m.range.last + 1).trim()
             val words = tail.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
-            if (tail.count(Char::isLetter) >= 2 && words.any { it !in PART_WORDS && it !in VARIANT_WORDS && it !in EDITION_NOISE && it !in ORDINAL_MARKERS && !it.all(Char::isDigit) }) {
+            if (tail.count(Char::isLetter) >= 2 &&
+                words.any {
+                    it !in PART_WORDS && it !in VARIANT_WORDS && it !in EDITION_NOISE && it !in ORDINAL_MARKERS &&
+                        !it.all(Char::isDigit)
+                }
+            ) {
                 bodies += tail
             }
         }
@@ -506,19 +568,23 @@ class DuplicateMatcher(
                 if (free != base && free.count(Char::isLetter) >= 2) out += free
                 // "Series ch 5 Title of this chapter" / "Series vol 3 Subtitle": the series name ends at the marker
                 // (folder names only: on a website "Chapter 3: Arc name" is a work of its own, like "Part 3")
-                if (folderLike) partMarker.find(r)?.let { m ->
-                    val head = r.substring(0, m.range.first).trim().trimEnd('-', '–', '—', '_', ' ', ',', ':')
-                    val core = DASH.find(head)?.let { d -> head.substring(d.range.last + 1).trim() } ?: head
-                    if (core.count(Char::isLetter) >= 4) {
-                        out += head
-                        stripNumbers(head).takeIf { it != head && it.count(Char::isLetter) >= 4 }?.let { out += it }
+                if (folderLike) {
+                    partMarker.find(r)?.let { m ->
+                        val head = r.substring(0, m.range.first).trim().trimEnd('-', '–', '—', '_', ' ', ',', ':')
+                        val core = DASH.find(head)?.let { d -> head.substring(d.range.last + 1).trim() } ?: head
+                        if (core.count(Char::isLetter) >= 4) {
+                            out += head
+                            stripNumbers(head).takeIf { it != head && it.count(Char::isLetter) >= 4 }?.let { out += it }
+                        }
                     }
                 }
                 // "Series 4 - Subtitle" / "Series - 3 - Subtitle": a bare number between dashes is the volume
-                if (folderLike) NUMBER_DASH.find(r)?.let { m ->
-                    val head = r.substring(0, m.range.first).trim().trimEnd('-', '–', '—', '_', ' ', ',', ':')
-                    val core = DASH.find(head)?.let { d -> head.substring(d.range.last + 1).trim() } ?: head
-                    if (core.count(Char::isLetter) >= 4) out += head
+                if (folderLike) {
+                    NUMBER_DASH.find(r)?.let { m ->
+                        val head = r.substring(0, m.range.first).trim().trimEnd('-', '–', '—', '_', ' ', ',', ':')
+                        val core = DASH.find(head)?.let { d -> head.substring(d.range.last + 1).trim() } ?: head
+                        if (core.count(Char::isLetter) >= 4) out += head
+                    }
                 }
                 // "Title ~Volume subtitle~": the part before the first tilde names the series
                 TILDE.find(r)?.let { m ->
@@ -543,7 +609,11 @@ class DuplicateMatcher(
         var removed = LEADING_TAG.containsMatchIn(text)
         // "(Zenpen)" / "(Part 2)" style tags mark a part too
         for (m in BRACKETS.findAll(text)) {
-            val words = m.value.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+            val words =
+                m.value
+                    .lowercase(Locale.ROOT)
+                    .split(Regex("[^\\p{L}\\p{N}]+"))
+                    .filter { it.isNotEmpty() }
             if (words.any { it in PART_WORDS } || bracketKey(m.value.substring(1, m.value.length - 1)) in commonTags) removed = true
         }
         repeat(3) {
@@ -558,7 +628,12 @@ class DuplicateMatcher(
     }
 
     /** Drops numbers wherever they stand: "Title 3 Sub 3", "Title 6-4", "Title 2by" (a number with a glued suffix of up to two letters). */
-    private fun stripNumbers(text: String): String = NUMBER_ANYWHERE.replace(text, " ").replace(Regex("\\s+"), " ").trim().trimEnd('-', '~', '.', ',', ' ')
+    private fun stripNumbers(text: String): String =
+        NUMBER_ANYWHERE
+            .replace(text, " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trimEnd('-', '~', '.', ',', ' ')
 
     /**
      * "Tower of God (Kami no Tou)" is the title "Tower of God" with the alternate name "Kami no Tou"; both are offered as aliases.
@@ -612,7 +687,10 @@ class DuplicateMatcher(
     private fun shingles(description: String?): Set<Int> {
         if (description.isNullOrBlank()) return emptySet()
         val body = description.lines().filterNot { it.contains(':') && it.length < 200 && ALIAS_LINE.containsMatchIn(it) }.joinToString(" ")
-        val words = Normalizer.normalize(body, Normalizer.Form.NFKC).lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        val words =
+            Normalizer.normalize(body, Normalizer.Form.NFKC).lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}]+")).filter {
+                it.isNotEmpty()
+            }
         if (words.size < 20) return emptySet()
         val out = HashSet<Int>()
         for (i in 0..words.size - 5) out += words.subList(i, i + 5).joinToString(" ").hashCode()
@@ -649,13 +727,29 @@ class DuplicateMatcher(
 
     private fun prepare(p: MatchProfile): PrepBuild {
         val primary = parseTitle(p.title)
-        val alts = (if (config.useAliases) extractAliases(p.description) + titleParentheticalAliases(p.title) else emptyList()).map(::parseTitle).filter { !it.empty && it.concat != primary.concat }.distinctBy { it.concat }
+        val alts =
+            (
+                if (config.useAliases) {
+                    extractAliases(
+                        p.description,
+                    ) + titleParentheticalAliases(p.title)
+                } else {
+                    emptyList()
+                }
+            ).map(::parseTitle)
+                .filter {
+                    !it.empty &&
+                        it.concat != primary.concat
+                }.distinctBy { it.concat }
         // a library folder is named "author - title": for sources that are folder trees the text before the first " - " is the creator
         var (lat, cjk) = creatorKeys(p.author, p.artist)
         var inferred = false
         if (lat.isEmpty() && cjk.isEmpty() && p.sourceId in config.unconstrainedSourceIds) {
             folderCreator(p.title)?.let {
-                creatorKeys(it, null).let { (l, c) -> lat = l; cjk = c }
+                creatorKeys(it, null).let { (l, c) ->
+                    lat = l
+                    cjk = c
+                }
                 inferred = lat.isNotEmpty() || cjk.isNotEmpty()
             }
         }
@@ -664,13 +758,51 @@ class DuplicateMatcher(
         val flatText = stripNumbers(stripParts(cleanTitle(nfkc).replace(Regex("\\s+"), " ").trim()).first)
         val flat = if (config.mergeSameSourceParts) parseTitle(flatText).toks.map { it.f } else emptyList()
         val bodyText = if (inferred) DASH.find(flatText)?.let { flatText.substring(it.range.last + 1) } ?: flatText else flatText
-        val body = if (config.mergeSameSourceParts && inferred) parseTitle(bodyText).toks.filter { !it.stop }.map { it.f }.toSet() else emptySet()
+        val body =
+            if (config.mergeSameSourceParts &&
+                inferred
+            ) {
+                parseTitle(bodyText)
+                    .toks
+                    .filter { !it.stop }
+                    .map { it.f }
+                    .toSet()
+            } else {
+                emptySet()
+            }
         val labelHeads = ArrayList<String>()
-        val stems = if (config.mergeSameSourceParts) partStems(p.title, labelHeads, p.sourceId in config.unconstrainedSourceIds).map(::parseTitle).filter { !it.empty }.distinctBy { it.concat } else emptyList()
+        val stems =
+            if (config.mergeSameSourceParts) {
+                partStems(
+                    p.title,
+                    labelHeads,
+                    p.sourceId in config.unconstrainedSourceIds,
+                ).map(::parseTitle)
+                    .filter {
+                        !it.empty
+                    }.distinctBy { it.concat }
+            } else {
+                emptyList()
+            }
         val stemKeys = stems.map { it.concat }.toSet()
         val labels = labelHeads.map(::parseTitle).filter { !it.empty && it.concat !in stemKeys }.distinctBy { it.concat }
         val uuid = p.url?.let { UUID_FIND.find(it.lowercase(Locale.ROOT))?.value }
-        return PrepBuild(p, primary, alts, lat, cjk, shingles(p.description), urlSlug(p.url), uuid, stems, labels, inferred, truncated, flat, body)
+        return PrepBuild(
+            p,
+            primary,
+            alts,
+            lat,
+            cjk,
+            shingles(p.description),
+            urlSlug(p.url),
+            uuid,
+            stems,
+            labels,
+            inferred,
+            truncated,
+            flat,
+            body,
+        )
     }
 
     // ------------------------------------------------------------------------------------------------------------------ token similarity
@@ -714,10 +846,12 @@ class DuplicateMatcher(
         val d = Array(a.length + 1) { IntArray(b.length + 1) }
         for (i in 0..a.length) d[i][0] = i
         for (j in 0..b.length) d[0][j] = j
-        for (i in 1..a.length) for (j in 1..b.length) {
-            val cost = if (a[i - 1] == b[j - 1]) 0 else 1
-            d[i][j] = min(min(d[i - 1][j] + 1, d[i][j - 1] + 1), d[i - 1][j - 1] + cost)
-            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) d[i][j] = min(d[i][j], d[i - 2][j - 2] + cost)
+        for (i in 1..a.length) {
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                d[i][j] = min(min(d[i - 1][j] + 1, d[i][j - 1] + 1), d[i - 1][j - 1] + cost)
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) d[i][j] = min(d[i][j], d[i - 2][j - 2] + cost)
+            }
         }
         return d[a.length][b.length]
     }
@@ -741,9 +875,11 @@ class DuplicateMatcher(
         if (a.concat == b.concat) return TitleMatch(true, 1.0, 1.0, 1.0, emptyList(), emptyList())
         // greedy one-to-one soft alignment, best weighted pairs first
         val cand = ArrayList<Triple<Double, Int, Int>>()
-        for (i in a.toks.indices) for (j in b.toks.indices) {
-            val s = tokenSim(a.toks[i], b.toks[j])
-            if (s > 0) cand += Triple(s * max(tokenWeight(a.toks[i]), tokenWeight(b.toks[j])), i, j)
+        for (i in a.toks.indices) {
+            for (j in b.toks.indices) {
+                val s = tokenSim(a.toks[i], b.toks[j])
+                if (s > 0) cand += Triple(s * max(tokenWeight(a.toks[i]), tokenWeight(b.toks[j])), i, j)
+            }
         }
         cand.sortByDescending { it.first }
         val usedA = BooleanArray(a.toks.size)
@@ -825,6 +961,7 @@ class DuplicateMatcher(
                     detail = "identical title"
                     exactish = true
                 }
+
                 config.useContainment && m.contains -> {
                     val extras = (if (m.covA >= m.covB) m.unmatchedB else m.unmatchedA)
                     val extraWeight = extras.sumOf(::tokenWeight)
@@ -842,6 +979,7 @@ class DuplicateMatcher(
                         }
                     }
                 }
+
                 else -> {
                     val d = m.dice
                     llr =
@@ -856,7 +994,9 @@ class DuplicateMatcher(
                     detail = "similar title (%.2f)".format(d)
                     exactish = d >= 0.97
                     related = d >= 0.5 && d < 0.97
-if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any { !it.stop && !it.generic } && d < 0.9) {
+                    if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any { !it.stop && !it.generic } &&
+                        d < 0.9
+                    ) {
                         llr -= 0.5
                         detail += " with differing key words"
                     }
@@ -867,8 +1007,36 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
             if (kind == 2) llr = if (llr > 0) llr * 0.7 else llr
             if (kind != 0 && llr > 0) llr *= config.aliasWeight
             if (kind != 0 && llr <= 0) return // a non-matching alias never counts against a pair
-            val ev = TitleEvidence(llr * (if (kind == 0) config.titleWeight else 1.0), if (kind != 0) "alias: $detail" else if (partsOfOneSeries) "$detail (numbered parts of one series)" else detail, ordinalConflict, formatConflict, kind != 0, exactish, partsOfOneSeries, related, aliasRaw)
+            val ev =
+                TitleEvidence(
+                    llr * (
+                        if (kind ==
+                            0
+                        ) {
+                            config.titleWeight
+                        } else {
+                            1.0
+                        }
+                    ),
+                    if (kind !=
+                        0
+                    ) {
+                        "alias: $detail"
+                    } else if (partsOfOneSeries) {
+                        "$detail (numbered parts of one series)"
+                    } else {
+                        detail
+                    },
+                    ordinalConflict,
+                    formatConflict,
+                    kind != 0,
+                    exactish,
+                    partsOfOneSeries,
+                    related,
+                    aliasRaw,
+                )
             val cur = best
+
             // a reading that needs a season conflict (-4 later) ranks below an equally good one without it
             fun rank(e: TitleEvidence) = e.llr - (if (e.ordinalConflict) 4.0 else 0.0)
             if (cur == null || rank(ev) > rank(cur)) best = ev
@@ -876,9 +1044,13 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
         consider(a.primary, b.primary, 0)
         // same source: "Title 1" / "Title-2" / "Title (Alt) 3" are release parts of one manga, not different seasons
         if (config.mergeSameSourceParts) {
-            for (sa in a.stems) for (sb in b.stems) {
-                if (sa.concat == sb.concat && (sa.concat != a.primary.concat || sb.concat != b.primary.concat || a.primary.ordinal != b.primary.ordinal)) {
-                    consider(sa, sb, 0, partsOfOneSeries = true)
+            for (sa in a.stems) {
+                for (sb in b.stems) {
+                    if (sa.concat == sb.concat &&
+                        (sa.concat != a.primary.concat || sb.concat != b.primary.concat || a.primary.ordinal != b.primary.ordinal)
+                    ) {
+                        consider(sa, sb, 0, partsOfOneSeries = true)
+                    }
                 }
             }
         }
@@ -888,7 +1060,17 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
                 x: Title,
                 y: Title,
             ) = x.concat == y.concat
-            for (sa in a.labels) for (sb in b.stems + b.labels) if (same(sa, sb)) consider(sa, sb, 0, partsOfOneSeries = true, discount = 1.5)
+            for (sa in a.labels) {
+                for (sb in b.stems + b.labels) {
+                    if (same(
+                            sa,
+                            sb,
+                        )
+                    ) {
+                        consider(sa, sb, 0, partsOfOneSeries = true, discount = 1.5)
+                    }
+                }
+            }
             for (sa in a.stems) for (sb in b.labels) if (same(sa, sb)) consider(sa, sb, 0, partsOfOneSeries = true, discount = 1.5)
         }
         // folder names of one creator: a long title that differs in a single word (another scanner's spelling or translation)
@@ -903,7 +1085,14 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
         }
         // a cut-off folder name ("... Canyon we Thunder[123]") is a prefix of the full name: everything but its last word must agree
         if (config.mergeSameSourceParts) {
-            val cut = if (truncatedPrefixOf(a, b)) a else if (truncatedPrefixOf(b, a)) b else null
+            val cut =
+                if (truncatedPrefixOf(a, b)) {
+                    a
+                } else if (truncatedPrefixOf(b, a)) {
+                    b
+                } else {
+                    null
+                }
             if (cut != null) parseTitle(cut.flat.dropLast(1).joinToString(" ")).let { t -> consider(t, t, 0, partsOfOneSeries = true) }
         }
         for (y in b.alts) consider(a.primary, y, 1, listOf(y.raw))
@@ -933,7 +1122,15 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
                 a.creators.any { x -> b.creators.any { y -> x == y || (min(x.length, y.length) >= 8 && damerauLevenshtein(x, y) <= 1) } }
             return if (hit) Reason("author", 1.6 * config.authorWeight, "same author/artist") else differentCreators(a, b)
         }
-        return if (a.creatorsCjk.intersect(b.creatorsCjk).isNotEmpty()) Reason("author", 1.6 * config.authorWeight, "same author/artist") else differentCreators(a, b)
+        return if (a.creatorsCjk
+                .intersect(
+                    b.creatorsCjk,
+                ).isNotEmpty()
+        ) {
+            Reason("author", 1.6 * config.authorWeight, "same author/artist")
+        } else {
+            differentCreators(a, b)
+        }
     }
 
     /**
@@ -1027,7 +1224,10 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
     fun score(
         aId: Int,
         bId: Int,
-    ): PairEvidence = evidenceCache.getOrPut(pairKey(min(aId, bId), max(aId, bId))) { score(byId.getValue(min(aId, bId)), byId.getValue(max(aId, bId))) }
+    ): PairEvidence =
+        evidenceCache.getOrPut(pairKey(min(aId, bId), max(aId, bId))) {
+            score(byId.getValue(min(aId, bId)), byId.getValue(max(aId, bId)))
+        }
 
     private fun score(
         a: Prep,
@@ -1053,20 +1253,29 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
         coverEvidence(a, b)?.let {
             if (edition && it.llr < 0) return@let
             // franchise siblings routinely reuse key art, so a matching cover says less about related-but-different titles
-            reasons += if (title.related && it.llr > 0) Reason(it.signal, it.llr * 0.6, it.detail + " (titles are related but not equal)") else it
+            reasons +=
+                if (title.related && it.llr > 0) Reason(it.signal, it.llr * 0.6, it.detail + " (titles are related but not equal)") else it
         }
         chapterEvidence(a, b)?.let { if (!(edition && it.llr < 0)) reasons += it }
         if (title.related && !edition) {
             val la = a.p.lastChapter
             val lb = b.p.lastChapter
             if (la != null && lb != null && min(la, lb) >= 20f && min(la, lb) < 0.75f * max(la, lb)) {
-                reasons += Reason("chapters", -1.2 * config.chapterWeight, "related titles with very different length (${la.toInt()} vs ${lb.toInt()})")
+                reasons +=
+                    Reason(
+                        "chapters",
+                        -1.2 * config.chapterWeight,
+                        "related titles with very different length (${la.toInt()} vs ${lb.toInt()})",
+                    )
             }
         }
         descriptionEvidence(a, b)?.let { reasons += it }
 
         // tracker ids are identities: same remote id => same series; different remote id on the same tracker => different series
-        val sharedTracker = a.p.trackerKeys.intersect(b.p.trackerKeys).isNotEmpty()
+        val sharedTracker =
+            a.p.trackerKeys
+                .intersect(b.p.trackerKeys)
+                .isNotEmpty()
         val trackerConflict =
             !sharedTracker &&
                 a.p.trackerKeys.any { x ->
@@ -1138,10 +1347,12 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
         for ((key, ids) in buckets) {
             if (ids.size < 2) continue
             if (ids.size > 400 && !key.startsWith("k:") && !key.startsWith("u:")) continue
-            for (i in ids.indices) for (j in i + 1 until ids.size) {
-                val x = min(ids[i], ids[j])
-                val y = max(ids[i], ids[j])
-                if (x != y) out += pairKey(x, y)
+            for (i in ids.indices) {
+                for (j in i + 1 until ids.size) {
+                    val x = min(ids[i], ids[j])
+                    val y = max(ids[i], ids[j])
+                    if (x != y) out += pairKey(x, y)
+                }
             }
         }
         return out
@@ -1255,13 +1466,15 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
             java.util.PriorityQueue<Heap>(
                 compareByDescending<Heap> { it.avg }.thenBy { it.i }.thenBy { it.j },
             )
-        for (i in 0 until m) for (j in i + 1 until m) {
-            val e = ev(ids[i], ids[j]) ?: continue
-            if (blocked(ids[i], ids[j]) || e.score < minLink) continue
-            val agg = Agg(e.score, 1, e.score)
-            adjacency[i][j] = agg
-            adjacency[j][i] = agg
-            queue.add(Heap(agg.avg, i, j, 0, 0))
+        for (i in 0 until m) {
+            for (j in i + 1 until m) {
+                val e = ev(ids[i], ids[j]) ?: continue
+                if (blocked(ids[i], ids[j]) || e.score < minLink) continue
+                val agg = Agg(e.score, 1, e.score)
+                adjacency[i][j] = agg
+                adjacency[j][i] = agg
+                queue.add(Heap(agg.avg, i, j, 0, 0))
+            }
         }
         while (queue.isNotEmpty()) {
             val top = queue.poll()
@@ -1296,12 +1509,14 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
             var n = 0
             var mn = 100
             val weak = ArrayList<Pair<Int, Int>>()
-            for (x in mem.indices) for (y in x + 1 until mem.size) {
-                val s = ev(mem[x], mem[y])?.score ?: 0
-                sum += s
-                n++
-                mn = min(mn, s)
-                if (s < config.possibleThreshold) weak += mem[x] to mem[y]
+            for (x in mem.indices) {
+                for (y in x + 1 until mem.size) {
+                    val s = ev(mem[x], mem[y])?.score ?: 0
+                    sum += s
+                    n++
+                    mn = min(mn, s)
+                    if (s < config.possibleThreshold) weak += mem[x] to mem[y]
+                }
             }
             DuplicateGroup(mem, Math.round(sum.toDouble() / n).toInt(), mn, weak)
         }
@@ -1315,7 +1530,16 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
             ps
                 .groupBy { it.primary.concat.ifEmpty { it.p.title } }
                 .values
-                .maxWithOrNull(compareBy<List<Prep>> { it.size }.thenBy { g -> g.maxOf { it.p.chapterCount } }.thenBy { g -> -g.first().p.title.length })!!
+                .maxWithOrNull(
+                    compareBy<List<Prep>> { it.size }
+                        .thenBy { g ->
+                            g.maxOf { it.p.chapterCount }
+                        }.thenBy { g ->
+                            -g
+                                .first()
+                                .p.title.length
+                        },
+                )!!
         return best.maxByOrNull { it.p.chapterCount }!!.p.title
     }
 
@@ -1331,7 +1555,13 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
         fun numbers(text: String): List<Double>? {
             val m = PART_NUMBER.find(text) ?: return null
             val out = ArrayList<Double>()
-            for (g in listOf(1, 2)) m.groups[g]?.value?.replace(',', '.')?.toDoubleOrNull()?.let { out += it }
+            for (g in listOf(1, 2)) {
+                m.groups[g]
+                    ?.value
+                    ?.replace(',', '.')
+                    ?.toDoubleOrNull()
+                    ?.let { out += it }
+            }
             return out.takeIf { it.isNotEmpty() && it[0] < 10000 }
         }
         partMarker.find(body)?.let { m -> numbers(body.substring(m.range.last))?.let { return it } }
@@ -1353,32 +1583,86 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
         private val PART_NUMBER = Regex("(\\d+(?:[.,]\\d+)?)(?:\\s*[-–]\\s*(\\d+(?:[.,]\\d+)?))?")
         private val PART_RANK =
             mapOf(
-                "zenpen" to 1.0, "zenpenn" to 1.0, "jouhen" to 1.0, "前編" to 1.0, "前篇" to 1.0, "前半" to 1.0, "上編" to 1.0,
-                "chuuhen" to 1.5, "chuhen" to 1.5, "中編" to 1.5,
-                "kouhen" to 2.0, "koupen" to 2.0, "kohen" to 2.0, "kouhenn" to 2.0, "gehen" to 2.0, "後編" to 2.0, "後篇" to 2.0, "後半" to 2.0, "下編" to 2.0,
-                "kanketsuhen" to 3.0, "完結編" to 3.0,
+                "zenpen" to 1.0,
+                "zenpenn" to 1.0,
+                "jouhen" to 1.0,
+                "前編" to 1.0,
+                "前篇" to 1.0,
+                "前半" to 1.0,
+                "上編" to 1.0,
+                "chuuhen" to 1.5,
+                "chuhen" to 1.5,
+                "中編" to 1.5,
+                "kouhen" to 2.0,
+                "koupen" to 2.0,
+                "kohen" to 2.0,
+                "kouhenn" to 2.0,
+                "gehen" to 2.0,
+                "後編" to 2.0,
+                "後篇" to 2.0,
+                "後半" to 2.0,
+                "下編" to 2.0,
+                "kanketsuhen" to 3.0,
+                "完結編" to 3.0,
             )
 
         private val BRACKETS = Regex("\\([^)]*\\)|\\[[^\\]]*]")
-        private val TRAILING_PART = Regex("(?i)[\\s_-]*(?:\\b(?:vol(?:ume)?|part|pt|ch(?:apter)?|season|book|no|episode|ep)\\.?\\s*|#)?\\d{1,3}(?:\\.\\d+)?\\s*$")
+        private val TRAILING_PART =
+            Regex("(?i)[\\s_-]*(?:\\b(?:vol(?:ume)?|part|pt|ch(?:apter)?|season|book|no|episode|ep)\\.?\\s*|#)?\\d{1,3}(?:\\.\\d+)?\\s*$")
         private val PART_SUPPORT = setOf("author", "cover", "tracker", "chapters")
         private val YEAR = Regex("(?:19|20)\\d{2}")
-        private val COPY_SUFFIX = Regex("(?:(?<=\\S)[-_]\\d{1,2}|\\s*\\(\\d{1,2}\\)|[\\s_-]+(?:copy|copia|kopie)(?:\\s*\\(?\\d{1,2}\\)?)?)\\s*$")
+        private val COPY_SUFFIX =
+            Regex("(?:(?<=\\S)[-_]\\d{1,2}|\\s*\\(\\d{1,2}\\)|[\\s_-]+(?:copy|copia|kopie)(?:\\s*\\(?\\d{1,2}\\)?)?)\\s*$")
         private val PAREN_GROUP = Regex("\\(([^)]{2,})\\)")
         private val bracketGroup = Regex("\\([^)]*\\)|\\[[^\\]]*]|\\{[^}]*}|【[^】]*】|（[^）]*）|〈[^〉]*〉")
 
-        private val STOPWORDS = setOf("the", "a", "an", "of", "no", "wa", "ga", "wo", "to", "ni", "de", "and", "x", "in", "on", "for", "with", "at", "is", "s")
+        private val STOPWORDS =
+            setOf("the", "a", "an", "of", "no", "wa", "ga", "wo", "to", "ni", "de", "and", "x", "in", "on", "for", "with", "at", "is", "s")
         private val CONCAT_SKIP = setOf("the", "a", "an", "x")
+
         /** "Zenpen / Kouhen" (first / second half) and friends: they say which part of a work it is, never which work. */
         private val PART_WORDS =
             setOf(
-                "zenpen", "zenpenn", "kouhen", "koupen", "kohen", "kouhenn", "chuuhen", "chuhen", "jouhen", "gehen", "kanketsuhen", "saishuuhen",
-                "zenhan", "kouhan", "kohan", "zenpan", "前編", "後編", "中編", "上編", "下編", "前篇", "後篇", "前半", "後半", "前巻", "後巻", "上巻", "下巻", "完結編", "最終章",
+                "zenpen",
+                "zenpenn",
+                "kouhen",
+                "koupen",
+                "kohen",
+                "kouhenn",
+                "chuuhen",
+                "chuhen",
+                "jouhen",
+                "gehen",
+                "kanketsuhen",
+                "saishuuhen",
+                "zenhan",
+                "kouhan",
+                "kohan",
+                "zenpan",
+                "前編",
+                "後編",
+                "中編",
+                "上編",
+                "下編",
+                "前篇",
+                "後篇",
+                "前半",
+                "後半",
+                "前巻",
+                "後巻",
+                "上巻",
+                "下巻",
+                "完結編",
+                "最終章",
             )
         private val PART_WORD_SUFFIX =
-            Regex("(?:[\\s_-]+|(?<=[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}]))(?:" + PART_WORDS.joinToString("|") { Regex.escape(it) } + ")\\s*$")
+            Regex(
+                "(?:[\\s_-]+|(?<=[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}]))(?:" + PART_WORDS.joinToString("|") { Regex.escape(it) } +
+                    ")\\s*$",
+            )
         private val ID_TAG = Regex("[\\s_-]*[\\[(【]\\s*\\d{4,}_?\\s*[\\])】]\\s*$")
-        private val NUMBER_ANYWHERE = Regex("(?<![\\p{L}\\p{N}])\\d+(?:[.,]\\d+)*(?:[-–]\\d+(?:[.,]\\d+)*)*(?:\\p{L}{1,2})?(?![\\p{L}\\p{N}])")
+        private val NUMBER_ANYWHERE =
+            Regex("(?<![\\p{L}\\p{N}])\\d+(?:[.,]\\d+)*(?:[-–]\\d+(?:[.,]\\d+)*)*(?:\\p{L}{1,2})?(?![\\p{L}\\p{N}])")
         private const val PART_MARKER_WORDS = "ch(?:ap(?:ter)?)?|vol(?:ume)?|no|nr|num(?:ber)?|ep(?:isode)?|#|v(?=\\d)|第(?=\\d)"
         private val LABEL_BEFORE_NUMBER = Regex("(?<![\\p{L}\\p{N}])(\\p{L}[\\p{L}'.]{1,11})\\s*\\d")
         private val NUMBER_DASH = Regex("\\s+(?:[-–—]\\s+)?\\d{1,3}(?:[.,]\\d+)?\\s*[-–—]\\s+(?=\\S)")
@@ -1388,32 +1672,153 @@ if (d >= 0.5 && m.unmatchedA.any { !it.stop && !it.generic } && m.unmatchedB.any
         private val DASH = Regex("\\s+[-–—]\\s+")
         private val GENERIC_TOKENS =
             PART_WORDS +
-            setOf(
-                "manga", "manhwa", "manhua", "webtoon", "comic", "comics", "story", "life", "world", "love", "boy", "girl", "school", "academy",
-                "hero", "king", "queen", "dragon", "monster", "demon", "magic", "legend", "return", "returns", "new",
-            )
+                setOf(
+                    "manga",
+                    "manhwa",
+                    "manhua",
+                    "webtoon",
+                    "comic",
+                    "comics",
+                    "story",
+                    "life",
+                    "world",
+                    "love",
+                    "boy",
+                    "girl",
+                    "school",
+                    "academy",
+                    "hero",
+                    "king",
+                    "queen",
+                    "dragon",
+                    "monster",
+                    "demon",
+                    "magic",
+                    "legend",
+                    "return",
+                    "returns",
+                    "new",
+                )
         private val EDITION_NOISE =
             setOf(
-                "digital", "colored", "coloured", "colour", "color", "official", "uncensored", "english", "en", "webtoon", "comic", "comics",
-                "manga", "manhwa", "manhua", "full", "raw", "web", "version", "ver", "edition", "licensed", "eng", "fan", "translation",
-                "scanlation", "complete", "completed", "ongoing", "hiatus", "scan", "scans", "translated", "color", "mature", "adult",
+                "digital",
+                "colored",
+                "coloured",
+                "colour",
+                "color",
+                "official",
+                "uncensored",
+                "english",
+                "en",
+                "webtoon",
+                "comic",
+                "comics",
+                "manga",
+                "manhwa",
+                "manhua",
+                "full",
+                "raw",
+                "web",
+                "version",
+                "ver",
+                "edition",
+                "licensed",
+                "eng",
+                "fan",
+                "translation",
+                "scanlation",
+                "complete",
+                "completed",
+                "ongoing",
+                "hiatus",
+                "scan",
+                "scans",
+                "translated",
+                "color",
+                "mature",
+                "adult",
             )
         private val COLOR_WORDS = setOf("colored", "coloured", "colour", "color", "digital")
         private val NOVEL_WORDS = setOf("novel", "novels", "ln", "webnovel", "wn")
         private val ORDINAL_MARKERS = setOf("season", "part", "vol", "volume", "book", "chapter", "arc", "cour")
         private val ROMAN_ORDINALS = listOf("ii", "iii", "iv", "v", "vi", "vii", "viii", "ix") // index + 2
-        private val ORDINAL_WORDS = mapOf("second" to 2, "third" to 3, "fourth" to 4, "fifth" to 5, "2nd" to 2, "3rd" to 3, "4th" to 4, "5th" to 5)
+        private val ORDINAL_WORDS =
+            mapOf(
+                "second" to 2,
+                "third" to 3,
+                "fourth" to 4,
+                "fifth" to 5,
+                "2nd" to 2,
+                "3rd" to 3,
+                "4th" to 4,
+                "5th" to 5,
+            )
         private val VARIANT_WORDS =
             setOf(
-                "super", "gt", "z", "kai", "gaiden", "re", "next", "generations", "generation", "side", "spin", "spinoff", "special", "extra", "prequel",
-                "sequel", "origin", "origins", "another", "anthology", "koma", "artbook", "fanbook", "episode", "returns", "zero", "after", "final",
-                "reboot", "rebirth", "alternative", "omnibus", "shippuden",
+                "super",
+                "gt",
+                "z",
+                "kai",
+                "gaiden",
+                "re",
+                "next",
+                "generations",
+                "generation",
+                "side",
+                "spin",
+                "spinoff",
+                "special",
+                "extra",
+                "prequel",
+                "sequel",
+                "origin",
+                "origins",
+                "another",
+                "anthology",
+                "koma",
+                "artbook",
+                "fanbook",
+                "episode",
+                "returns",
+                "zero",
+                "after",
+                "final",
+                "reboot",
+                "rebirth",
+                "alternative",
+                "omnibus",
+                "shippuden",
             )
         private val UNKNOWN_CREATORS = setOf("unknown", "various", "n/a", "na", "-", "none", "anonymous", "staff", "unknown author")
         private val ALIAS_LINE =
-            Regex("(?i)^[\\s*_>•\\-]*(alternative|alternate|alt\\.?|also known|aka|a\\.k\\.a|other (names?|titles?)|synonyms?|japanese|korean|chinese|romaji|romanized|native|original)")
+            Regex(
+                "(?i)^[\\s*_>•\\-]*(alternative|alternate|alt\\.?|also known|aka|a\\.k\\.a|other (names?|titles?)|synonyms?|japanese|korean|chinese|romaji|romanized|native|original)",
+            )
         private val GENERIC_URL_SEGMENTS =
-            setOf("list", "detail", "details", "info", "title", "titles", "manga", "comic", "comics", "series", "read", "chapters", "chapter", "view", "en", "series-detail", "webtoon", "manhwa", "book", "books", "m", "mobile")
+            setOf(
+                "list",
+                "detail",
+                "details",
+                "info",
+                "title",
+                "titles",
+                "manga",
+                "comic",
+                "comics",
+                "series",
+                "read",
+                "chapters",
+                "chapter",
+                "view",
+                "en",
+                "series-detail",
+                "webtoon",
+                "manhwa",
+                "book",
+                "books",
+                "m",
+                "mobile",
+            )
         private val UUID_RX = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
         private val UUID_FIND = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
     }

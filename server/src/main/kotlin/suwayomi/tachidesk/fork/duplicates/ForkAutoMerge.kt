@@ -214,7 +214,12 @@ object ForkAutoMergePlanner {
             bucket = if (strong) AutoMergeBucket.STRONG else AutoMergeBucket.LIKELY,
             pairs = pairs,
             suggestedTitle = matcher.suggestedTitle(group.members).ifBlank { members.minByOrNull { it.title.length }?.title.orEmpty() },
-            reasons = evidence.flatMap { ForkMatcher.supporting(it) }.distinct().take(6).ifEmpty { listOf("Possible duplicate group") },
+            reasons =
+                evidence
+                    .flatMap { ForkMatcher.supporting(it) }
+                    .distinct()
+                    .take(6)
+                    .ifEmpty { listOf("Possible duplicate group") },
             warnings = warnings,
         )
     }

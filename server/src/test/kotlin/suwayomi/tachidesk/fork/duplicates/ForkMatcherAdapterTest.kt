@@ -56,7 +56,8 @@ class ForkMatcherAdapterTest {
 
     @Test
     fun `a later season of the same franchise is a series relation and never strong when parts are kept apart`() {
-        val result = score(subject(1, "Hero Academy", chapters = 20), subject(2, "Hero Academy Season 2", chapters = 12, start = 21), partsApart)
+        val result =
+            score(subject(1, "Hero Academy", chapters = 20), subject(2, "Hero Academy Season 2", chapters = 12, start = 21), partsApart)
         assertEquals(PairRelation.SERIES, result.relation)
         assertTrue(result.sequelBlocked)
         assertFalse(result.strong)

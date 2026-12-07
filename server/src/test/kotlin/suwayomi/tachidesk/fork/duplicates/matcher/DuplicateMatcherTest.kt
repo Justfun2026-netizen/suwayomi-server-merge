@@ -70,7 +70,13 @@ class DuplicateMatcherTest {
 
     @Test
     fun `spelling variants romanization and punctuation do not break a match`() {
-        for ((x, y) in listOf("Ousama Ranking" to "Osama Ranking", "Haikyu!!" to "Haikyuu!!", "Dr. Stone" to "Dr Stone", "Onepunch-Man" to "One Punch Man", "SPY×FAMILY" to "Spy x Family")) {
+        for ((x, y) in listOf(
+            "Ousama Ranking" to "Osama Ranking",
+            "Haikyu!!" to "Haikyuu!!",
+            "Dr. Stone" to "Dr Stone",
+            "Onepunch-Man" to "One Punch Man",
+            "SPY×FAMILY" to "Spy x Family",
+        )) {
             val s = score(p(1, x, "Author A", last = 100f), p(2, y, "Author A", last = 100f)).score
             assertTrue(s >= 88, "$x vs $y scored $s")
         }
@@ -121,7 +127,8 @@ class DuplicateMatcherTest {
     @Test
     fun `alias lines in the description carry a match`() {
         val a = p(1, "Attack on Titan", "Hajime Isayama", last = 139f)
-        val b = p(2, "Shingeki no Kyojin", "Isayama Hajime", description = "Some text.\nAlternative Names: Attack on Titan; 進撃の巨人", last = 139f)
+        val b =
+            p(2, "Shingeki no Kyojin", "Isayama Hajime", description = "Some text.\nAlternative Names: Attack on Titan; 進撃の巨人", last = 139f)
         val ev = score(a, b)
         assertTrue(ev.score >= 74)
         assertTrue(ev.matchedAliases.any { it.contains("Attack on Titan") })
@@ -142,7 +149,11 @@ class DuplicateMatcherTest {
 
     @Test
     fun `boilerplate description shared by many entries is ignored`() {
-        val boiler = "This is a long generic blurb that a scanlation group pastes on every single series they host for their readers. ".repeat(2)
+        val boiler =
+            "This is a long generic blurb that a scanlation group pastes on every single series they host for their readers. "
+                .repeat(
+                    2,
+                )
         val ps = (1..12).map { p(it.toLong(), "Unrelated Title Number $it", "Author $it", description = boiler) }
         val m = DuplicateMatcher(ps)
         assertTrue(m.score(ps[0].id, ps[1].id).reasons.none { it.signal == "description" })
@@ -195,7 +206,9 @@ class DuplicateMatcherTest {
         val parts = listOf(p(5, "Tower of God 1"), p(5, "Tower of God-2"), p(5, "Tower of God (Kami no Tou) 3"), p(5, "Tower of God"))
         assertEquals(setOf(parts.map { it.id }.toSet()), groups(MatcherConfig(), *parts.toTypedArray()))
         // with the option off the old rule applies: a numbered entry is another season and same-source copies are not merged
-        assertTrue(groups(MatcherConfig(mergeSameSourceParts = false), p(5, "Monster Hunter Academy"), p(5, "Monster Hunter Academy 2")).isEmpty())
+        assertTrue(
+            groups(MatcherConfig(mergeSameSourceParts = false), p(5, "Monster Hunter Academy"), p(5, "Monster Hunter Academy 2")).isEmpty(),
+        )
         // the number only means "part of the same manga" inside one source
         assertTrue(groups(MatcherConfig(), p(5, "Monster Hunter Academy"), p(6, "Monster Hunter Academy 2")).isEmpty())
         // different base titles are never merged just because both are numbered
@@ -205,7 +218,21 @@ class DuplicateMatcherTest {
 
     @Test
     fun `entries by one author do not share an alias and half-markers only join the same work`() {
-        val names = listOf("Sakura Days", "Blue Harbor", "Midnight Ramen", "Paper Moons", "Iron Garden", "Quiet Orchard", "Glass Whale", "Neon Alley", "Summer Static", "Velvet Rain", "Copper Sky", "Last Tram")
+        val names =
+            listOf(
+                "Sakura Days",
+                "Blue Harbor",
+                "Midnight Ramen",
+                "Paper Moons",
+                "Iron Garden",
+                "Quiet Orchard",
+                "Glass Whale",
+                "Neon Alley",
+                "Summer Static",
+                "Velvet Rain",
+                "Copper Sky",
+                "Last Tram",
+            )
         val ps = names.map { p(0, "[Tanaka Ken] $it") }
         assertTrue(DuplicateMatcher(ps, MatcherConfig()).cluster().isEmpty())
         val lead = p(0, "[Tanaka Ken] Sakura Days")
@@ -244,8 +271,20 @@ class DuplicateMatcherTest {
                 "copper - Fern ah Marble Bay Dune 43  Firefly hawk Forest Dune 43 - [1735298]",
                 "copper - Firefly hawk Forest Dune 22 - [6889733]",
             ).map { p(0, it) }
-        val oak = listOf("lantern oak - Cascade ah Lighthouse Hill - Bee 0my Gem - [4079318]", "lantern oak - Cascade ah Lighthouse Hill - Bee 6ah Gem - [7911563]").map { p(0, it) }
-        val ranges = listOf("journey - Copper Forest we Breeze Crane Marble-sky 6-4 - [2312414]", "journey - Copper Forest we Breeze Crane Marble-sky 8 - [6513233]").map { p(0, it) }
+        val oak =
+            listOf(
+                "lantern oak - Cascade ah Lighthouse Hill - Bee 0my Gem - [4079318]",
+                "lantern oak - Cascade ah Lighthouse Hill - Bee 6ah Gem - [7911563]",
+            ).map {
+                p(0, it)
+            }
+        val ranges =
+            listOf(
+                "journey - Copper Forest we Breeze Crane Marble-sky 6-4 - [2312414]",
+                "journey - Copper Forest we Breeze Crane Marble-sky 8 - [6513233]",
+            ).map {
+                p(0, it)
+            }
         // same author, different works, and a tag every unrelated entry carries
         val sand =
             listOf(
@@ -256,7 +295,10 @@ class DuplicateMatcherTest {
             ).map { p(0, it) }
         val other = listOf(p(0, "bloom reef - Lotus Grove - [1834386]"), p(0, "bloom reef - Moonlight Starfish - [1111111]"))
         val all = copper + oak + ranges + sand + other
-        assertEquals(setOf(copper.map { it.id }.toSet(), oak.map { it.id }.toSet(), ranges.map { it.id }.toSet()), groups(cfg, *all.toTypedArray()))
+        assertEquals(
+            setOf(copper.map { it.id }.toSet(), oak.map { it.id }.toSet(), ranges.map { it.id }.toSet()),
+            groups(cfg, *all.toTypedArray()),
+        )
     }
 
     @Test
@@ -310,7 +352,9 @@ class DuplicateMatcherTest {
             groups(cfg, a, b, c, d, e, f, other),
         )
         // a chapter title shared by two different series proves nothing
-        assertTrue(groups(cfg, p(0, "Tanaka Ken - Sakura Days ch 5 The Boy"), p(0, "Tanaka Ken - Blue Harbor Days ch 6 The Girl")).isEmpty())
+        assertTrue(
+            groups(cfg, p(0, "Tanaka Ken - Sakura Days ch 5 The Boy"), p(0, "Tanaka Ken - Blue Harbor Days ch 6 The Girl")).isEmpty(),
+        )
     }
 
     @Test
@@ -328,11 +372,26 @@ class DuplicateMatcherTest {
         // another creator's folder with the same long title minus one word is not enough
         assertTrue(groups(cfg, c3, p(0, "sato - Sunset'o Forest my oak ah SAGE 5 Tiger-jar At Pine Horizon 5")).isEmpty())
         // two long titles that differ in two words are different works
-        assertTrue(groups(cfg, p(0, "cedar - Sunset Forest Oak Sage Tiger Pine Horizon Garden"), p(0, "cedar - Sunset Forest Oak Sage Bee Pine Horizon River")).isEmpty())
+        assertTrue(
+            groups(
+                cfg,
+                p(0, "cedar - Sunset Forest Oak Sage Tiger Pine Horizon Garden"),
+                p(0, "cedar - Sunset Forest Oak Sage Bee Pine Horizon River"),
+            ).isEmpty(),
+        )
     }
 
     private fun ordered(vararg titles: String): List<String> {
-        val m = DuplicateMatcher(titles.mapIndexed { i, t -> MatchProfile(id = i, sourceId = 0L, title = t) }, MatcherConfig(unconstrainedSourceIds = setOf(0L)))
+        val m =
+            DuplicateMatcher(
+                titles.mapIndexed {
+                    i,
+                    t,
+                    ->
+                    MatchProfile(id = i, sourceId = 0L, title = t)
+                },
+                MatcherConfig(unconstrainedSourceIds = setOf(0L)),
+            )
         val cmp =
             Comparator<String> { l, r ->
                 val x = m.partOrder(l)
@@ -370,7 +429,15 @@ class DuplicateMatcherTest {
 
     @Test
     fun `local entries that merely share a franchise word stay apart`() {
-        val ps = listOf(p(0, "Tokyo Ghoul"), p(0, "Tokyo Ghoul:re"), p(0, "Dragon Ball"), p(0, "Dragon Ball Super"), p(0, "Naruto"), p(0, "Boruto"))
+        val ps =
+            listOf(
+                p(0, "Tokyo Ghoul"),
+                p(0, "Tokyo Ghoul:re"),
+                p(0, "Dragon Ball"),
+                p(0, "Dragon Ball Super"),
+                p(0, "Naruto"),
+                p(0, "Boruto"),
+            )
         assertTrue(DuplicateMatcher(ps, local).cluster().isEmpty())
     }
 
@@ -397,7 +464,15 @@ class DuplicateMatcherTest {
     @Test
     fun `group title is the most common spelling`() {
         val a = p(1, "Frieren: Beyond Journey's End", "Kanehito Yamada", last = 130f, cover = coverA)
-        val b = p(2, "Sousou no Frieren", "Kanehito Yamada", description = "Alternative Names: Frieren: Beyond Journey's End", last = 130f, cover = coverA)
+        val b =
+            p(
+                2,
+                "Sousou no Frieren",
+                "Kanehito Yamada",
+                description = "Alternative Names: Frieren: Beyond Journey's End",
+                last = 130f,
+                cover = coverA,
+            )
         val c = p(3, "Frieren: Beyond Journey's End", "Yamada Kanehito", last = 129f, cover = coverA)
         val m = DuplicateMatcher(listOf(a, b, c))
         assertEquals("Frieren: Beyond Journey's End", m.suggestedTitle(listOf(a.id, b.id, c.id)))
@@ -409,7 +484,15 @@ class DuplicateMatcherTest {
             val img = BufferedImage(300, 450, BufferedImage.TYPE_INT_RGB)
             val g = img.createGraphics()
             val rnd = java.util.Random(seed.toLong())
-            g.paint = java.awt.GradientPaint(0f, 0f, Color(rnd.nextInt(256), rnd.nextInt(256), rnd.nextInt(256)), 300f, 450f, Color(rnd.nextInt(256), rnd.nextInt(256), rnd.nextInt(256)))
+            g.paint =
+                java.awt.GradientPaint(
+                    0f,
+                    0f,
+                    Color(rnd.nextInt(256), rnd.nextInt(256), rnd.nextInt(256)),
+                    300f,
+                    450f,
+                    Color(rnd.nextInt(256), rnd.nextInt(256), rnd.nextInt(256)),
+                )
             g.fillRect(0, 0, 300, 450)
             repeat(25) {
                 g.color = Color(rnd.nextInt(256), rnd.nextInt(256), rnd.nextInt(256))
@@ -445,13 +528,16 @@ class DuplicateMatcherTest {
 
     @Test
     fun `blocking keeps every pair that scores above the viability floor`() {
-        val titles = listOf("Berserk", "Berserk of Gluttony", "Blue Lock", "Blue Period", "Blue Box", "Ao no Hako", "Tower of God", "Kami no Tou")
+        val titles =
+            listOf("Berserk", "Berserk of Gluttony", "Blue Lock", "Blue Period", "Blue Box", "Ao no Hako", "Tower of God", "Kami no Tou")
         val ps = titles.mapIndexed { i, t -> p((i % 3).toLong(), t, "Author ${i / 2}", last = 100f + i) }
         val m = DuplicateMatcher(ps)
         val cand = m.candidatePairs()
-        for (i in ps.indices) for (j in i + 1 until ps.size) {
-            val key = (minOf(ps[i].id, ps[j].id).toLong() shl 32) or (maxOf(ps[i].id, ps[j].id).toLong() and 0xffffffffL)
-            if (m.score(ps[i].id, ps[j].id).score >= 50) assertTrue(key in cand, "${ps[i].title} / ${ps[j].title}")
+        for (i in ps.indices) {
+            for (j in i + 1 until ps.size) {
+                val key = (minOf(ps[i].id, ps[j].id).toLong() shl 32) or (maxOf(ps[i].id, ps[j].id).toLong() and 0xffffffffL)
+                if (m.score(ps[i].id, ps[j].id).score >= 50) assertTrue(key in cand, "${ps[i].title} / ${ps[j].title}")
+            }
         }
     }
 }
