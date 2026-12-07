@@ -298,9 +298,10 @@ object ForkGraphQLMapper {
                             title = row?.get(MangaTable.title) ?: "",
                             sourceId = row?.get(MangaTable.sourceReference)?.toString() ?: "",
                             thumbnailUrl =
-                                row?.let {
-                                    if (it[MangaTable.thumbnail_url].isNullOrBlank()) null else MangaList.proxyThumbnailUrl(source.sourceMangaId)
-                                },
+                                row
+                                    ?.get(MangaTable.thumbnail_url)
+                                    ?.takeIf { url -> url.isNotBlank() }
+                                    ?.let { _ -> MangaList.proxyThumbnailUrl(source.sourceMangaId) },
                             thumbnailUrlLastFetched = row?.get(MangaTable.thumbnailUrlLastFetched),
                             state =
                                 ForkLifecycleStore.stateOf(source.sourceMangaId).let {
