@@ -60,11 +60,15 @@ data class ForkAutoMergePairType(
 
 data class ForkAutoMergeGroupType(
     val members: List<ForkAutoMergeMemberType>,
-    /** Weakest pair of the group, 0-100. */
+    /** Average pair score of the group, 0-100 (the pair score for a borderline pair). */
     val score: Int,
     /** STRONG, LIKELY or BORDERLINE. */
     val bucket: String,
     val pairs: List<ForkAutoMergePairType>,
+    /** The most common spelling among the members, proposed as the name of the merged manga. */
+    val suggestedTitle: String,
+    val reasons: List<String>,
+    val warnings: List<String>,
 )
 
 data class ForkSeriesFamilyMemberType(
@@ -161,6 +165,9 @@ internal fun AutoMergePlan.toType() =
                 group.score,
                 group.bucket.name,
                 group.pairs.map { ForkAutoMergePairType(it.mangaIdA, it.mangaIdB, it.score) },
+                group.suggestedTitle,
+                group.reasons,
+                group.warnings,
             )
         },
         families.map { family ->

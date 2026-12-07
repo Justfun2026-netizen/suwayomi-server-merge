@@ -63,6 +63,14 @@ enum class MergeOpdsVisibility {
     BOTH,
 }
 
+/** STRICT 80/92, BALANCED 74/88 and AGGRESSIVE 66/82 (minimum / strong score); CUSTOM uses the two threshold settings. */
+enum class DuplicateSensitivityPreset {
+    STRICT,
+    BALANCED,
+    AGGRESSIVE,
+    CUSTOM,
+}
+
 enum class ReindexAdoptMode {
     COPY,
     MOVE,

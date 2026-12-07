@@ -26,7 +26,11 @@ class ForkAutoMergePlannerTest {
     private fun plan(
         subjects: List<DuplicateSubject>,
         ignored: Set<Pair<Int, Int>> = emptySet(),
-    ) = ForkAutoMergePlanner.plan(subjects, ignored, DuplicateWeights())
+        weights: DuplicateWeights = DuplicateWeights(),
+    ) = ForkAutoMergePlanner.plan(subjects, ignored, weights)
+
+    /** Seasons that live on one source are only kept apart for review when numbered parts are not merged. */
+    private val seasonsApart = DuplicateWeights(mergeSameSourceParts = false)
 
     @Test
     fun `same series on three sources becomes one strong group`() {
@@ -46,9 +50,25 @@ class ForkAutoMergePlannerTest {
     }
 
     @Test
-    fun `two entries of the same source are never grouped`() {
-        val result = plan(listOf(subject(1, "Dungeon Reset", 10), subject(2, "Dungeon Reset", 10)))
-        assertTrue(result.groups.isEmpty())
+    fun `a numbered entry of one source is only grouped when numbered parts are merged`() {
+        val subjects = listOf(subject(1, "Dungeon Reset", 10), subject(2, "Dungeon Reset 2", 10))
+        assertEquals(1, plan(subjects).groups.size)
+        assertTrue(plan(subjects, weights = seasonsApart).groups.isEmpty())
+    }
+
+    @Test
+    fun `numbered parts of one source form one group in reading order`() {
+        val result =
+            plan(
+                listOf(
+                    subject(1, "Short Stories 10", 10, 5),
+                    subject(2, "Short Stories 2", 10, 5),
+                    subject(3, "Short Stories 1", 10, 5),
+                ),
+            )
+        val group = result.groups.single()
+        assertEquals(listOf(3, 2, 1), group.members.map { it.mangaId })
+        assertTrue(result.families.isEmpty())
     }
 
     @Test
@@ -66,6 +86,7 @@ class ForkAutoMergePlannerTest {
                     subject(2, "Tower of God-2", 10, chapters = 70),
                     subject(3, "Tower of God (Kami no Tou) 3", 10, chapters = 60),
                 ),
+                weights = seasonsApart,
             )
         assertTrue(result.groups.isEmpty(), "seasons are not duplicates")
         val family = result.families.single()
@@ -78,7 +99,7 @@ class ForkAutoMergePlannerTest {
 
     @Test
     fun `seasons that keep counting get no offset`() {
-        val result = plan(listOf(subject(1, "Tower of God", 10, 79), subject(2, "Tower of God 2", 10, 70, start = 80)))
+        val result = plan(listOf(subject(1, "Tower of God", 10, 79), subject(2, "Tower of God 2", 10, 70, start = 80)), weights = seasonsApart)
         val family = result.families.single()
         val members = family.members
         val offsets = members.map { it.suggestedOffset }
@@ -92,8 +113,9 @@ class ForkAutoMergePlannerTest {
                 listOf(
                     subject(1, "Tower of God", 10, 79),
                     subject(2, "Tower of God", 11, 60),
-                    subject(3, "Tower of God Season 2", 10, 70),
+                    subject(3, "Tower of God Season 2", 10, 70, start = 80),
                 ),
+                weights = seasonsApart,
             )
         assertEquals(1, result.groups.size)
         val group = result.groups.single()

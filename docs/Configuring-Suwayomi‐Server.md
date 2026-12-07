@@ -348,6 +348,8 @@ server.duplicatesUseTrackerMatching = true
 server.duplicatesBackgroundRefresh = false
 server.duplicatesBlockSequels = true
 server.duplicatesAutoSuggestMerges = false
+server.duplicatesMergeSameSourceParts = true
+server.duplicatesSensitivityPreset = CUSTOM
 server.duplicatesWeightTitle = 0.25
 server.duplicatesWeightCoreTitle = 0.20
 server.duplicatesWeightToken = 0.15
@@ -403,6 +405,8 @@ server.sourcePinEnabled = false
 - `server.duplicatesBackgroundRefresh` enables background duplicate-signature refresh; disabled by default.
 - `server.duplicatesBlockSequels` prevents sequel, season and part markers from matching as duplicates.
 - `server.duplicatesAutoSuggestMerges` displays automatic merge suggestions; disabled by default.
+- `server.duplicatesMergeSameSourceParts` treats entries of one source that differ only by a part number or tag ("Title 1", "Title 2") as one series; enabled by default.
+- `server.duplicatesSensitivityPreset` selects `STRICT` (minimum 80, strong 92), `BALANCED` (74, 88), `AGGRESSIVE` (66, 82) or `CUSTOM` (default), which uses `duplicatesMinThreshold` and `duplicatesStrongThreshold`.
 - `server.duplicatesWeightTitle`, `server.duplicatesWeightCoreTitle`, `server.duplicatesWeightToken`, `server.duplicatesWeightAlias`, `server.duplicatesWeightUrl`, `server.duplicatesWeightChapter`, `server.duplicatesWeightThumbnail`, and `server.duplicatesWeightTracker` set duplicate signal weights (each 0.0–1.0; defaults are 0.25, 0.20, 0.15, 0.10, 0.10, 0.10, 0.05, and 0.05 respectively).
 - `server.reindexEnabled` enables download reindex tools. It is disabled by default.
 - `server.reindexDefaultDryRun` previews download reindex changes before applying them.

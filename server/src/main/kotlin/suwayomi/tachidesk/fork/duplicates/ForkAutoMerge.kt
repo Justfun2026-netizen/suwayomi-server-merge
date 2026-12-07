@@ -8,6 +8,9 @@
 
 package suwayomi.tachidesk.fork.duplicates
 
+import suwayomi.tachidesk.fork.duplicates.matcher.DuplicateGroup
+import suwayomi.tachidesk.fork.duplicates.matcher.DuplicateMatcher
+import suwayomi.tachidesk.fork.duplicates.matcher.PairEvidence
 import kotlin.math.ceil
 
 enum class AutoMergeBucket {
@@ -32,13 +35,22 @@ data class AutoMergePair(
     val score: Int,
 )
 
-/** Same series on different sources. [score] is the weakest pair inside the group. */
+/**
+ * One series found more than once. [score] is the average pair score inside the group (the pair score for a borderline pair);
+ * the bucket follows its weakest link.
+ */
 data class AutoMergeGroup(
-    /** Best first: most chapters, then lowest id. The first member is the suggested preferred source. */
+    /** In reading order: by part number in the title, then most chapters, then lowest id. The first member is the suggested first source. */
     val members: List<AutoMergeMember>,
     val score: Int,
     val bucket: AutoMergeBucket,
     val pairs: List<AutoMergePair>,
+    /** Most common spelling among the members, for the name of the merged manga. */
+    val suggestedTitle: String = "",
+    /** What speaks for the match, strongest first. */
+    val reasons: List<String> = emptyList(),
+    /** What speaks against it or needs a look. */
+    val warnings: List<String> = emptyList(),
 )
 
 data class SeriesFamilyMember(
@@ -79,16 +91,18 @@ data class AutoMergePlan(
 )
 
 /**
- * Turns scored pairs into merge suggestions. Pure: the caller loads the subjects and the ignore list.
+ * Turns the library into merge suggestions. Pure: the caller loads the subjects and the ignore list.
  *
- * - Groups use complete linkage: a manga joins a group only when it scores at or above the threshold against every
- *   member, so one lucky pair can never chain unrelated series together. The group score is its weakest pair.
- * - A group never holds two entries of the same source.
+ * - Groups come from the ported old matcher: evidence-based pair scores and constrained average-linkage clustering
+ *   (see [ForkMatcher]). The group score is the average pair score; the bucket is decided by its weakest link.
+ * - Numbered parts of one source ("Title 1", "Title 2") and entries of the Local source may share a group
+ *   ([DuplicateWeights.mergeSameSourceParts]); members are then ordered by part number.
  * - Borderline pairs (score from [BORDERLINE_FLOOR] up to the likely threshold) are only offered as pairs.
- * - Seasons of one franchise are reported as a [SeriesFamily] instead of as duplicates.
+ * - Seasons of one franchise that no duplicate group holds completely are reported as a [SeriesFamily] for review.
  */
 object ForkAutoMergePlanner {
     const val BORDERLINE_FLOOR = 50
+    private const val BORDERLINE_PER_MANGA = 3
     private const val MAX_FAMILY_SIZE = 16
 
     fun plan(
@@ -98,19 +112,29 @@ object ForkAutoMergePlanner {
         coverLoader: ((Int) -> Long?)? = null,
     ): AutoMergePlan {
         val started = System.nanoTime()
-        val pairs = ForkDuplicateScorer.candidatePairs(subjects).filterNot { it in ignored }
-        val prepared = if (weights.useThumbnailHash && coverLoader != null) withCovers(subjects, pairs, coverLoader) else subjects
+        val prepared = if (weights.useThumbnailHash && coverLoader != null) withCovers(subjects, coverLoader) else subjects
         val byId = prepared.associateBy { it.mangaId }
-        val scored = pairs.map { (a, b) -> ForkDuplicateScorer.score(byId.getValue(a), byId.getValue(b), weights) }
-        val edges = scored.filter { it.relation == PairRelation.DUPLICATE && !it.sequelBlocked && it.score >= BORDERLINE_FLOOR }
-        val groups = cluster(edges, byId, weights)
-        val families = families(prepared, ignored)
+        val matcher = ForkMatcher.create(prepared, weights)
+        val keys = ForkMatcher.candidateKeys(matcher, ignored)
+        val clusters = ForkMatcher.cluster(matcher, keys, weights)
+        val groups =
+            (clusters.map { toGroup(it, matcher, byId, weights) } + borderline(matcher, keys, clusters, byId, weights))
+                .sortedWith(
+                    compareBy<AutoMergeGroup> { it.bucket.ordinal }.thenByDescending { it.score }.thenByDescending { it.members.size },
+                )
+        // A family that one duplicate group already holds completely (numbered parts that were grouped) needs no second review.
+        val groupSets = clusters.map { it.members.toSet() }
+        val families =
+            families(prepared, ignored).filterNot { family ->
+                val ids = family.members.map { it.member.mangaId }.toSet()
+                groupSets.any { it.containsAll(ids) }
+            }
         val elapsedMs = (System.nanoTime() - started) / 1_000_000
         val stats =
             AutoMergeStats(
                 libraryCount = subjects.size,
-                candidatePairs = pairs.size,
-                scoredPairs = scored.size,
+                candidatePairs = keys.size,
+                scoredPairs = keys.size,
                 strongGroups = groups.count { it.bucket == AutoMergeBucket.STRONG },
                 likelyGroups = groups.count { it.bucket == AutoMergeBucket.LIKELY },
                 borderlineGroups = groups.count { it.bucket == AutoMergeBucket.BORDERLINE },
@@ -123,16 +147,8 @@ object ForkAutoMergePlanner {
 
     private fun withCovers(
         subjects: List<DuplicateSubject>,
-        pairs: List<Pair<Int, Int>>,
         loader: (Int) -> Long?,
-    ): List<DuplicateSubject> {
-        val needed = pairs.flatMap { listOf(it.first, it.second) }.toSet()
-        return subjects.map { if (it.mangaId in needed && it.coverHash == null) it.copy(coverHash = loader(it.mangaId)) else it }
-    }
-
-    private class Cluster(
-        val members: MutableList<Int>,
-    )
+    ): List<DuplicateSubject> = subjects.map { if (it.coverHash == null) it.copy(coverHash = loader(it.mangaId)) else it }
 
     private fun member(subject: DuplicateSubject) =
         AutoMergeMember(
@@ -144,79 +160,94 @@ object ForkAutoMergePlanner {
             subject.series.ordinal,
         )
 
-    private fun cluster(
-        edges: List<DuplicateScore>,
+    /**
+     * Reading order: by the part number in the title, numerically (2 before 10); a title without a number is the first part.
+     * Entries with the same part number (the same series from different sources) keep "most chapters first".
+     */
+    private fun ordered(
+        ids: List<Int>,
+        matcher: DuplicateMatcher,
         byId: Map<Int, DuplicateSubject>,
-        weights: DuplicateWeights,
-    ): List<AutoMergeGroup> {
-        val scoreOf = HashMap<Pair<Int, Int>, Int>()
-        edges.forEach { scoreOf[it.a to it.b] = it.score }
-        val clusterOf = HashMap<Int, Cluster>()
-
-        fun join(
-            a: Int,
-            b: Int,
-            threshold: Int,
-            pairsOnly: Boolean,
-        ) {
-            val left = clusterOf.getOrPut(a) { Cluster(mutableListOf(a)) }
-            val right = clusterOf.getOrPut(b) { Cluster(mutableListOf(b)) }
-            if (left === right) return
-            if (pairsOnly && (left.members.size > 1 || right.members.size > 1)) return
-            val sources = (left.members + right.members).map { byId.getValue(it).sourceId }.filter { it != 0L }
-            if (sources.size != sources.toSet().size) return
-            for (x in left.members) {
-                for (y in right.members) {
-                    val pairScore = scoreOf[minOf(x, y) to maxOf(x, y)] ?: return
-                    if (pairScore < threshold) return
+    ): List<DuplicateSubject> {
+        val partKeys = ids.associateWith { matcher.partOrder(byId.getValue(it).title) }
+        val byPart =
+            Comparator<DuplicateSubject> { left, right ->
+                val x = partKeys.getValue(left.mangaId)
+                val y = partKeys.getValue(right.mangaId)
+                for (i in 0 until maxOf(x.size, y.size)) {
+                    val c = x.getOrElse(i) { 0.0 }.compareTo(y.getOrElse(i) { 0.0 })
+                    if (c != 0) return@Comparator c
                 }
+                0
             }
-            left.members.addAll(right.members)
-            right.members.forEach { clusterOf[it] = left }
-        }
-
-        val ordered = edges.sortedWith(compareByDescending<DuplicateScore> { it.score }.thenBy { it.a }.thenBy { it.b })
-        ordered.filter { it.score >= weights.minThreshold }.forEach { join(it.a, it.b, weights.minThreshold, false) }
-        ordered.filter { it.score < weights.minThreshold }.forEach { join(it.a, it.b, BORDERLINE_FLOOR, true) }
-
-        val groups =
-            clusterOf.values
-                .distinct()
-                .filter { it.members.size >= 2 }
-                .map { cluster -> toGroup(cluster.members, scoreOf, byId, weights) }
-        return groups.sortedWith(
-            compareBy<AutoMergeGroup> { it.bucket.ordinal }.thenByDescending { it.score }.thenByDescending { it.members.size },
-        )
+        return ids.map { byId.getValue(it) }.sortedWith(byPart.thenByDescending { it.chapterCount }.thenBy { it.mangaId })
     }
 
     private fun toGroup(
-        ids: List<Int>,
-        scoreOf: Map<Pair<Int, Int>, Int>,
+        group: DuplicateGroup,
+        matcher: DuplicateMatcher,
         byId: Map<Int, DuplicateSubject>,
         weights: DuplicateWeights,
     ): AutoMergeGroup {
-        val sorted = ids.sorted()
+        val members = ordered(group.members, matcher, byId)
         val pairs = ArrayList<AutoMergePair>()
+        val evidence = ArrayList<PairEvidence>()
+        val sorted = group.members.sorted()
         for (i in sorted.indices) {
             for (j in i + 1 until sorted.size) {
-                scoreOf[sorted[i] to sorted[j]]?.let { pairs += AutoMergePair(sorted[i], sorted[j], it) }
+                val ev = matcher.score(sorted[i], sorted[j])
+                evidence += ev
+                pairs += AutoMergePair(sorted[i], sorted[j], ev.score)
             }
         }
-        val weakest = pairs.minOf { it.score }
-        val bucket =
-            if (weakest >= weights.strongThreshold) {
-                AutoMergeBucket.STRONG
-            } else if (weakest >= weights.minThreshold) {
-                AutoMergeBucket.LIKELY
-            } else {
-                AutoMergeBucket.BORDERLINE
+        val strong = group.minLink >= weights.strongThreshold
+        val warnings =
+            buildList {
+                if (!strong) add("Contains possible matches that should be reviewed")
+                group.weakPairs.take(3).forEach { (left, right) ->
+                    add("Weak link between \"${byId[left]?.title ?: left}\" and \"${byId[right]?.title ?: right}\"")
+                }
             }
-        val members =
-            ids
-                .map { byId.getValue(it) }
-                .sortedWith(compareByDescending<DuplicateSubject> { it.chapterCount }.thenBy { it.mangaId })
-                .map { member(it) }
-        return AutoMergeGroup(members, weakest, bucket, pairs)
+        return AutoMergeGroup(
+            members = members.map { member(it) },
+            score = group.score,
+            bucket = if (strong) AutoMergeBucket.STRONG else AutoMergeBucket.LIKELY,
+            pairs = pairs,
+            suggestedTitle = matcher.suggestedTitle(group.members).ifBlank { members.minByOrNull { it.title.length }?.title.orEmpty() },
+            reasons = evidence.flatMap { ForkMatcher.supporting(it) }.distinct().take(6).ifEmpty { listOf("Possible duplicate group") },
+            warnings = warnings,
+        )
+    }
+
+    /** Pairs that scored between the floor and the likely threshold, a few per manga, for the review list. */
+    private fun borderline(
+        matcher: DuplicateMatcher,
+        keys: Set<Long>,
+        clusters: List<DuplicateGroup>,
+        byId: Map<Int, DuplicateSubject>,
+        weights: DuplicateWeights,
+    ): List<AutoMergeGroup> {
+        val clusterOf = HashMap<Int, Int>()
+        clusters.forEachIndexed { index, group -> group.members.forEach { clusterOf[it] = index } }
+        return matcher
+            .scoredPairs(BORDERLINE_FLOOR, keys)
+            .filter { it.evidence.score < weights.minThreshold }
+            .filterNot { clusterOf[it.a] != null && clusterOf[it.a] == clusterOf[it.b] }
+            .groupBy { minOf(it.a, it.b) }
+            .values
+            .flatMap { it.take(BORDERLINE_PER_MANGA) }
+            .map { pair ->
+                val members = ordered(listOf(pair.a, pair.b), matcher, byId)
+                AutoMergeGroup(
+                    members = members.map { member(it) },
+                    score = pair.evidence.score,
+                    bucket = AutoMergeBucket.BORDERLINE,
+                    pairs = listOf(AutoMergePair(minOf(pair.a, pair.b), maxOf(pair.a, pair.b), pair.evidence.score)),
+                    suggestedTitle = matcher.suggestedTitle(listOf(pair.a, pair.b)),
+                    reasons = ForkMatcher.supporting(pair.evidence).take(6),
+                    warnings = ForkMatcher.against(pair.evidence).take(3),
+                )
+            }
     }
 
     /** Groups seasons / parts of one franchise. Entries are linked by an equal base title or a shared alternative title. */

@@ -29,6 +29,7 @@ import suwayomi.tachidesk.graphql.types.CbzMediaType
 import suwayomi.tachidesk.graphql.types.DatabaseType
 import suwayomi.tachidesk.graphql.types.DoctorSchedule
 import suwayomi.tachidesk.graphql.types.DownloadConversion
+import suwayomi.tachidesk.graphql.types.DuplicateSensitivityPreset
 import suwayomi.tachidesk.graphql.types.KoreaderSyncChecksumMethod
 import suwayomi.tachidesk.graphql.types.KoreaderSyncConflictStrategy
 import suwayomi.tachidesk.graphql.types.KoreaderSyncLegacyStrategy
@@ -1466,6 +1467,24 @@ class ServerConfig(
         privacySafe = true,
         defaultValue = false,
         description = "Show suggested duplicate merges and their library indicator.",
+    )
+
+    val duplicatesMergeSameSourceParts: MutableStateFlow<Boolean> by BooleanSetting(
+        protoNumber = 1108,
+        group = SettingGroup.DUPLICATES,
+        privacySafe = true,
+        defaultValue = true,
+        description = "Treat entries of one source that differ only by a part number or tag (\"Title 1\", \"Title 2\") as one series.",
+    )
+
+    val duplicatesSensitivityPreset: MutableStateFlow<DuplicateSensitivityPreset> by EnumSetting(
+        protoNumber = 1109,
+        group = SettingGroup.DUPLICATES,
+        privacySafe = true,
+        defaultValue = DuplicateSensitivityPreset.CUSTOM,
+        enumClass = DuplicateSensitivityPreset::class,
+        typeInfo = SettingsRegistry.PartialTypeInfo(imports = listOf("suwayomi.tachidesk.graphql.types.DuplicateSensitivityPreset")),
+        description = "Choose strict, balanced or aggressive duplicate matching, or custom to use the two thresholds.",
     )
 
     val reindexEnabled: MutableStateFlow<Boolean> by BooleanSetting(
