@@ -208,7 +208,11 @@ object ForkGraphQLMapper {
                         title = row?.get(MangaTable.title) ?: "",
                         chapterCount = counts[it] ?: 0,
                         sourceId = row?.get(MangaTable.sourceReference)?.toString() ?: "",
-                        thumbnailUrl = row?.let { r -> if (r[MangaTable.thumbnail_url].isNullOrBlank()) null else MangaList.proxyThumbnailUrl(it) },
+                        thumbnailUrl =
+                            row
+                                ?.get(MangaTable.thumbnail_url)
+                                ?.takeIf { url -> url.isNotBlank() }
+                                ?.let { _ -> MangaList.proxyThumbnailUrl(it) },
                         thumbnailUrlLastFetched = row?.get(MangaTable.thumbnailUrlLastFetched),
                     )
                 },
