@@ -60,6 +60,9 @@ data class ForkMergeSourceType(
     val title: String,
     val sourceId: String,
     val state: ForkMangaState,
+    /** Path of the cover image, null when the manga has none. */
+    val thumbnailUrl: String? = null,
+    val thumbnailUrlLastFetched: Long? = null,
 )
 
 data class ForkChapterLinkType(
@@ -115,6 +118,10 @@ data class ForkPreviewSourceType(
     val sourceMangaId: Int,
     val title: String,
     val chapterCount: Int,
+    val sourceId: String = "",
+    /** Path of the cover image, null when the manga has none. */
+    val thumbnailUrl: String? = null,
+    val thumbnailUrlLastFetched: Long? = null,
 )
 
 data class ForkMergePreviewType(

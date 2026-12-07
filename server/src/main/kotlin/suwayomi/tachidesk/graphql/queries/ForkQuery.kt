@@ -48,6 +48,7 @@ import suwayomi.tachidesk.graphql.types.ForkPreviewSourceType
 import suwayomi.tachidesk.graphql.types.ForkProgressSyncStatus
 import suwayomi.tachidesk.graphql.types.ForkTrashItemType
 import suwayomi.tachidesk.graphql.types.MergeDefaultMode
+import suwayomi.tachidesk.manga.impl.MangaList
 import suwayomi.tachidesk.manga.model.table.MangaTable
 import suwayomi.tachidesk.server.database.dbTransaction
 import suwayomi.tachidesk.server.serverConfig
@@ -195,11 +196,22 @@ object ForkGraphQLMapper {
                 MangaTable
                     .selectAll()
                     .where { MangaTable.id inList sourceMangaIds }
-                    .associate { it[MangaTable.id].value to it[MangaTable.title] }
+                    .associateBy { it[MangaTable.id].value }
             }
         val counts = ForkMergeRepository.chaptersOf(sourceMangaIds).mapValues { it.value.size }
         return ForkMergePreviewType(
-            sources = sourceMangaIds.map { ForkPreviewSourceType(it, rows[it] ?: "", counts[it] ?: 0) },
+            sources =
+                sourceMangaIds.map {
+                    val row = rows[it]
+                    ForkPreviewSourceType(
+                        sourceMangaId = it,
+                        title = row?.get(MangaTable.title) ?: "",
+                        chapterCount = counts[it] ?: 0,
+                        sourceId = row?.get(MangaTable.sourceReference)?.toString() ?: "",
+                        thumbnailUrl = row?.let { r -> if (r[MangaTable.thumbnail_url].isNullOrBlank()) null else MangaList.proxyThumbnailUrl(it) },
+                        thumbnailUrlLastFetched = row?.get(MangaTable.thumbnailUrlLastFetched),
+                    )
+                },
             entries =
                 plan.entries.map {
                     ForkMergePlanEntryType(
@@ -281,6 +293,11 @@ object ForkGraphQLMapper {
                             enabled = source.enabled,
                             title = row?.get(MangaTable.title) ?: "",
                             sourceId = row?.get(MangaTable.sourceReference)?.toString() ?: "",
+                            thumbnailUrl =
+                                row?.let {
+                                    if (it[MangaTable.thumbnail_url].isNullOrBlank()) null else MangaList.proxyThumbnailUrl(source.sourceMangaId)
+                                },
+                            thumbnailUrlLastFetched = row?.get(MangaTable.thumbnailUrlLastFetched),
                             state =
                                 ForkLifecycleStore.stateOf(source.sourceMangaId).let {
                                     if (it == LifecycleState.ACTIVE) ForkMangaState.ACTIVE else ForkMangaState.valueOf(it.name)
