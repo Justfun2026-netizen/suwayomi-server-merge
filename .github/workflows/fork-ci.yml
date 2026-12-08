@@ -233,6 +233,9 @@ jobs:
           JSON
           curl -sf -X POST -H 'Content-Type: application/json' -d @introspection.json http://localhost:4567/api/graphql -o schema.json
           test -s schema.json
+      - name: TEMP print schema
+        run: |
+          gzip -9 -c schema.json | base64 -w 180 | sed 's/^/SCH|/'
       - name: Upload schema and server log
         if: always()
         uses: actions/upload-artifact@v4
