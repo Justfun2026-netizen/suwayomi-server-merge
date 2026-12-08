@@ -60,11 +60,15 @@ data class CreateMergeRequest(
     /** SEQUENCE only: offset per source manga id. Ignored in MIRROR (D12). */
     val offsets: Map<Int, Float> = emptyMap(),
     val options: MergeOptions = MergeOptions(),
+    /** Which chapters are taken over at creation (old "Chapters to merge"); applied once, see [ForkMergeService.prepare]. */
+    val chapterFilter: MergeChapterFilter? = null,
 )
 
 data class MergePreview(
     val plan: MergePlan,
     val sourceMangaIds: List<Int>,
+    /** The offsets the merge will use (the automatic ones when the request had none). */
+    val offsets: Map<Int, Float> = emptyMap(),
 )
 
 data class MergeResult(
@@ -117,8 +121,39 @@ class ForkMergeService(
         gate.require(Feature.MERGE)
         return dbTransaction {
             validate(request)
-            MergePreview(planFor(request, groupId = 0), request.sourceMangaIds)
+            val prepared = prepare(request)
+            MergePreview(planFor(prepared, groupId = 0), prepared.sourceMangaIds, prepared.offsets)
         }
+    }
+
+    /**
+     * Resolves what the request leaves open, the same way for the preview and for [create] (D28):
+     * - a SEQUENCE without offsets gets the automatic ones (each source continues after the one before it);
+     * - the chapter filter becomes excluded entries, a snapshot taken now. Later chapters of a source are not
+     *   filtered, and the hidden ones can be shown again in the merge manager (a live filter would drop a chapter
+     *   and its reading progress as soon as it is read).
+     * A filter that leaves a source without any chapter is refused: that would be a partial merge.
+     */
+    internal fun prepare(request: CreateMergeRequest): CreateMergeRequest {
+        if (request.mode == MergeMode.SPLIT) return request
+        val chapters = ForkMergeRepository.chaptersOf(request.sourceMangaIds)
+        val offsets =
+            if (request.mode == MergeMode.SEQUENCE && request.offsets.isEmpty()) {
+                ForkMergePlanner.automaticOffsets(request.sourceMangaIds.map { id -> id to chapters[id].orEmpty().map { it.number } })
+            } else {
+                request.offsets
+            }
+        val filter = request.chapterFilter?.takeUnless { it.isEmpty }
+        if (filter == null) return request.copy(offsets = offsets)
+
+        val sources = request.sourceMangaIds.mapIndexed { rank, id -> PlanSource(id, rank, 0f, true, chapters[id].orEmpty()) }
+        val emptied = ForkMergePlanner.sourcesEmptiedBy(sources, filter)
+        forkRequire(emptied.isEmpty(), "PARTIAL_MERGE") {
+            "Cannot create a partial merge: manga ${emptied.joinToString()} would have no chapter that matches the filter"
+        }
+        val unfiltered = request.copy(offsets = offsets, chapterFilter = null)
+        val hidden = ForkMergePlanner.filteredOutKeys(planFor(unfiltered, groupId = 0), filter)
+        return unfiltered.copy(options = request.options.copy(excludedEntryKeys = request.options.excludedEntryKeys + hidden))
     }
 
     fun create(request: CreateMergeRequest): MergeResult {
@@ -126,7 +161,16 @@ class ForkMergeService(
         ForkMergedSource.ensureRegistered()
         return dbTransaction {
             validate(request)
-            val now = ForkClock.now()
+            val prepared = prepare(request)
+            createPrepared(prepared, ForkClock.now())
+        }
+    }
+
+    private fun createPrepared(
+        request: CreateMergeRequest,
+        now: Long,
+    ): MergeResult {
+        return run {
             val sourceRows =
                 MangaTable
                     .selectAll()

@@ -18,6 +18,12 @@ enum class MergeDedupeStrategy {
     MOST_PAGES,
     NEWEST_UPLOAD,
     MANUAL_PER_CHAPTER,
+
+    /** Every chapter of every source stays, even when the numbers are equal. */
+    KEEP_ALL,
+
+    /** Chapters of the first source always stay; later sources only fill numbers the first one does not have. */
+    KEEP_FIRST_MANGA,
 }
 
 enum class MergeUnnumberedChapterMatching {

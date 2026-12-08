@@ -8,6 +8,8 @@
 
 package suwayomi.tachidesk.graphql.types
 
+import suwayomi.tachidesk.fork.merge.MergeChapterOrder
+
 /*
  * GraphQL types of the fork (Suwayomi Next). They live in `suwayomi.tachidesk.graphql` because graphql-kotlin
  * only generates types from `supportedPackages` (TachideskGraphQLSchema.kt). Inputs are nullable with
@@ -124,12 +126,51 @@ data class ForkPreviewSourceType(
     val thumbnailUrlLastFetched: Long? = null,
 )
 
+data class ForkChapterFilterType(
+    val downloaded: Boolean?,
+    val read: Boolean?,
+    val bookmarked: Boolean?,
+)
+
+/** A saved set of merge options (the old "Save preset" row of the merge dialog). */
+data class ForkMergePresetType(
+    val name: String,
+    val dedupeStrategy: MergeDedupeStrategy,
+    val chapterOrder: MergeChapterOrder,
+    val offlineMode: MergeOfflineMode,
+    val chapterFilter: ForkChapterFilterType?,
+    val keepFirstMangaChapters: Boolean,
+    val onlyMissingFromLaterSources: Boolean,
+)
+
+/** A chapter number several sources have: [keptChapterId] is the one shown, null when all of them stay (a sequence). */
+data class ForkPlanConflictType(
+    val chapterNumber: Double,
+    val keptChapterId: Int?,
+    val duplicateChapterIds: List<Int>,
+)
+
+/** Two neighbouring chapter numbers more than 1 apart. */
+data class ForkPlanGapType(
+    val afterChapterNumber: Double,
+    val beforeChapterNumber: Double,
+)
+
+data class ForkSourceOffsetType(
+    val sourceMangaId: Int,
+    val offset: Double,
+)
+
 data class ForkMergePreviewType(
     val sources: List<ForkPreviewSourceType>,
     val entries: List<ForkMergePlanEntryType>,
     val excludedEntryKeys: List<String>,
     val warnings: List<String>,
     val chapterCount: Int,
+    val gaps: List<ForkPlanGapType> = emptyList(),
+    val conflicts: List<ForkPlanConflictType> = emptyList(),
+    /** The chapter number offsets the merge will use (the automatic ones when none were given). */
+    val offsets: List<ForkSourceOffsetType> = emptyList(),
 )
 
 data class ForkMergeResultType(

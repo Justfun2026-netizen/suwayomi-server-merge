@@ -8,16 +8,22 @@
 
 package suwayomi.tachidesk.graphql.mutations
 
+import suwayomi.tachidesk.fork.ForkFeatureAvailability
 import suwayomi.tachidesk.fork.ForkGate
 import suwayomi.tachidesk.fork.lifecycle.ForkLifecycleExecutor
 import suwayomi.tachidesk.fork.lifecycle.LifecycleAction
 import suwayomi.tachidesk.fork.lifecycle.LifecycleActionRequest
 import suwayomi.tachidesk.fork.merge.ForkChapterPartService
+import suwayomi.tachidesk.fork.merge.ForkMergePresets
 import suwayomi.tachidesk.fork.merge.ForkMergeService
 import suwayomi.tachidesk.fork.merge.ForkMergeUpdater
 import suwayomi.tachidesk.fork.merge.ForkSeriesSplitPlanner
+import suwayomi.tachidesk.fork.merge.MergeChapterFilter
+import suwayomi.tachidesk.fork.merge.MergeChapterOrder
+import suwayomi.tachidesk.fork.merge.MergePreset
 import suwayomi.tachidesk.fork.merge.ReconcileResult
 import suwayomi.tachidesk.fork.merge.SplitViewRequest
+import suwayomi.tachidesk.fork.require
 import suwayomi.tachidesk.graphql.directives.RequireAuth
 import suwayomi.tachidesk.graphql.queries.ForkGraphQLMapper
 import suwayomi.tachidesk.graphql.queries.ForkQuery
@@ -27,11 +33,14 @@ import suwayomi.tachidesk.graphql.types.ForkLifecyclePreviewType
 import suwayomi.tachidesk.graphql.types.ForkLifecycleResultType
 import suwayomi.tachidesk.graphql.types.ForkMangaState
 import suwayomi.tachidesk.graphql.types.ForkMergeMode
+import suwayomi.tachidesk.graphql.types.ForkMergePresetType
 import suwayomi.tachidesk.graphql.types.ForkMergeResultType
 import suwayomi.tachidesk.graphql.types.ForkMergeUpdateResultType
 import suwayomi.tachidesk.graphql.types.ForkPurgePreviewType
 import suwayomi.tachidesk.graphql.types.ForkReconcileResultType
 import suwayomi.tachidesk.graphql.types.ForkSourceUpdateResultType
+import suwayomi.tachidesk.graphql.types.MergeDedupeStrategy
+import suwayomi.tachidesk.graphql.types.MergeOfflineMode
 import suwayomi.tachidesk.server.JavalinSetup.future
 import java.util.concurrent.CompletableFuture
 
@@ -48,6 +57,7 @@ class ForkMergeMutation {
         val title: String? = null,
         val coverSourceMangaId: Int? = null,
         val offsets: List<ForkQuery.ForkSourceOffsetInput>? = null,
+        val options: ForkQuery.ForkMergeOptionsInput? = null,
     )
 
     data class CreateMergePayload(
@@ -59,7 +69,14 @@ class ForkMergeMutation {
     fun createMerge(input: CreateMergeInput): CreateMergePayload {
         val result =
             ForkMergeService.default.create(
-                ForkGraphQLMapper.createRequest(input.sourceMangaIds, input.mode, input.title, input.coverSourceMangaId, input.offsets),
+                ForkGraphQLMapper.createRequest(
+                    input.sourceMangaIds,
+                    input.mode,
+                    input.title,
+                    input.coverSourceMangaId,
+                    input.offsets,
+                    input.options,
+                ),
             )
         return CreateMergePayload(
             input.clientMutationId,
@@ -92,7 +109,7 @@ class ForkMergeMutation {
         val outcomes =
             ForkMergeService.default.createBatch(
                 input.merges.map {
-                    ForkGraphQLMapper.createRequest(it.sourceMangaIds, it.mode, it.title, it.coverSourceMangaId, it.offsets)
+                    ForkGraphQLMapper.createRequest(it.sourceMangaIds, it.mode, it.title, it.coverSourceMangaId, it.offsets, it.options)
                 },
             )
         return CreateMergesPayload(
@@ -192,6 +209,97 @@ class ForkMergeMutation {
                     next
                 }.toType(),
         )
+
+    data class ReorderMergedChaptersInput(
+        val clientMutationId: String? = null,
+        val groupId: Int,
+        /** Entry keys (see the merge preview) in the wanted order. Entries that are not listed follow in number order. */
+        val entryKeys: List<String>,
+    )
+
+    /** Manual chapter order (old drag-to-reorder): switches the merge to the MANUAL order. Journaled and undoable. */
+    @RequireAuth
+    fun reorderMergedChapters(input: ReorderMergedChaptersInput): ForkReconcilePayload =
+        ForkReconcilePayload(
+            input.clientMutationId,
+            ForkMergeService.default
+                .updateOptions(input.groupId) {
+                    it.copy(chapterOrder = MergeChapterOrder.MANUAL.name, manualOrder = input.entryKeys.distinct())
+                }.toType(),
+        )
+
+    data class SetMergeOptionsInput(
+        val clientMutationId: String? = null,
+        val groupId: Int,
+        val dedupeStrategy: MergeDedupeStrategy? = null,
+        val chapterOrder: MergeChapterOrder? = null,
+        val onlyMissingFromLaterSources: Boolean? = null,
+    )
+
+    /** Changes the options of an existing merge; fields left out stay as they are. Journaled and undoable. */
+    @RequireAuth
+    fun setMergeOptions(input: SetMergeOptionsInput): ForkReconcilePayload =
+        ForkReconcilePayload(
+            input.clientMutationId,
+            ForkMergeService.default
+                .updateOptions(input.groupId) {
+                    it.copy(
+                        dedupeStrategy = input.dedupeStrategy?.name ?: it.dedupeStrategy,
+                        chapterOrder = input.chapterOrder?.name ?: it.chapterOrder,
+                        onlyMissingFromLaterSources = input.onlyMissingFromLaterSources ?: it.onlyMissingFromLaterSources,
+                    )
+                }.toType(),
+        )
+
+    data class SaveMergePresetInput(
+        val clientMutationId: String? = null,
+        val name: String,
+        val dedupeStrategy: MergeDedupeStrategy,
+        val chapterOrder: MergeChapterOrder,
+        val offlineMode: MergeOfflineMode,
+        val chapterFilter: ForkQuery.ForkChapterFilterInput? = null,
+        val keepFirstMangaChapters: Boolean = false,
+        val onlyMissingFromLaterSources: Boolean = false,
+    )
+
+    data class SaveMergePresetPayload(
+        val clientMutationId: String?,
+        val preset: ForkMergePresetType,
+    )
+
+    @RequireAuth
+    fun saveMergePreset(input: SaveMergePresetInput): SaveMergePresetPayload {
+        ForkGate.production.require(ForkFeatureAvailability.Feature.MERGE)
+        val saved =
+            ForkMergePresets.save(
+                MergePreset(
+                    name = input.name,
+                    dedupeStrategy = input.dedupeStrategy,
+                    chapterOrder = input.chapterOrder,
+                    offlineMode = input.offlineMode,
+                    chapterFilter = input.chapterFilter?.let { MergeChapterFilter(it.downloaded, it.read, it.bookmarked) },
+                    keepFirstMangaChapters = input.keepFirstMangaChapters,
+                    onlyMissingFromLaterSources = input.onlyMissingFromLaterSources,
+                ),
+            )
+        return SaveMergePresetPayload(input.clientMutationId, ForkGraphQLMapper.presetType(saved))
+    }
+
+    data class DeleteMergePresetInput(
+        val clientMutationId: String? = null,
+        val name: String,
+    )
+
+    data class DeleteMergePresetPayload(
+        val clientMutationId: String?,
+        val deleted: Boolean,
+    )
+
+    @RequireAuth
+    fun deleteMergePreset(input: DeleteMergePresetInput): DeleteMergePresetPayload {
+        ForkGate.production.require(ForkFeatureAvailability.Feature.MERGE)
+        return DeleteMergePresetPayload(input.clientMutationId, ForkMergePresets.delete(input.name))
+    }
 
     data class UndoMergeChangeInput(
         val clientMutationId: String? = null,

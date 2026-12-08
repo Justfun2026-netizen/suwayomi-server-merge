@@ -100,6 +100,9 @@ data class PortableMergeOptions(
     val preferredSourceIndexByEntry: Map<String, Int> = emptyMap(),
     val includedChapters: List<PortableChapterRef> = emptyList(),
     val partDefinitions: List<PortablePartDefinition> = emptyList(),
+    val chapterOrder: String? = null,
+    val manualOrder: List<String> = emptyList(),
+    val onlyMissingFromLaterSources: Boolean = false,
 )
 
 object ForkBackup {
@@ -248,6 +251,9 @@ object ForkBackup {
             excludedEntryKeys = options.excludedEntryKeys,
             preferredSourceIndexByEntry = options.preferredSourceByEntry.mapNotNull { (k, v) -> indexOf[v]?.let { k to it } }.toMap(),
             includedChapters = options.includedSourceChapterIds.mapNotNull(::ref),
+            chapterOrder = options.chapterOrder,
+            manualOrder = options.manualOrder,
+            onlyMissingFromLaterSources = options.onlyMissingFromLaterSources,
             partDefinitions =
                 options.partDefinitions.map { d ->
                     PortablePartDefinition(
@@ -292,6 +298,9 @@ object ForkBackup {
                     .mapNotNull { (k, i) -> sourceIds.getOrNull(i)?.let { k to it } }
                     .toMap(),
             includedSourceChapterIds = portable.includedChapters.mapNotNull { chapterIdByRef[it] },
+            chapterOrder = portable.chapterOrder,
+            manualOrder = portable.manualOrder,
+            onlyMissingFromLaterSources = portable.onlyMissingFromLaterSources,
             partDefinitions =
                 portable.partDefinitions.mapNotNull { d ->
                     val parts =

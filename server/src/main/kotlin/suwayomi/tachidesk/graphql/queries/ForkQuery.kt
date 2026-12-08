@@ -22,15 +22,21 @@ import suwayomi.tachidesk.fork.lifecycle.ForkLifecycleStore
 import suwayomi.tachidesk.fork.lifecycle.LifecycleState
 import suwayomi.tachidesk.fork.merge.CreateMergeRequest
 import suwayomi.tachidesk.fork.merge.ForkMergeHooks
+import suwayomi.tachidesk.fork.merge.ForkMergePresets
 import suwayomi.tachidesk.fork.merge.ForkMergeRepository
 import suwayomi.tachidesk.fork.merge.ForkMergeService
 import suwayomi.tachidesk.fork.merge.ForkMergedSource
 import suwayomi.tachidesk.fork.merge.LinkKind
 import suwayomi.tachidesk.fork.merge.LinkStatus
+import suwayomi.tachidesk.fork.merge.MergeChapterFilter
+import suwayomi.tachidesk.fork.merge.MergeChapterOrder
 import suwayomi.tachidesk.fork.merge.MergeMode
+import suwayomi.tachidesk.fork.merge.MergeOptions
 import suwayomi.tachidesk.fork.merge.MergePlan
+import suwayomi.tachidesk.fork.merge.MergePreset
 import suwayomi.tachidesk.fork.require
 import suwayomi.tachidesk.graphql.directives.RequireAuth
+import suwayomi.tachidesk.graphql.types.ForkChapterFilterType
 import suwayomi.tachidesk.graphql.types.ForkChapterLinkType
 import suwayomi.tachidesk.graphql.types.ForkJournalEntryType
 import suwayomi.tachidesk.graphql.types.ForkLinkKind
@@ -40,14 +46,20 @@ import suwayomi.tachidesk.graphql.types.ForkMangaStateType
 import suwayomi.tachidesk.graphql.types.ForkMergeInfoType
 import suwayomi.tachidesk.graphql.types.ForkMergeMode
 import suwayomi.tachidesk.graphql.types.ForkMergePlanEntryType
+import suwayomi.tachidesk.graphql.types.ForkMergePresetType
 import suwayomi.tachidesk.graphql.types.ForkMergePreviewType
 import suwayomi.tachidesk.graphql.types.ForkMergeSourceType
 import suwayomi.tachidesk.graphql.types.ForkMigrationCheckType
 import suwayomi.tachidesk.graphql.types.ForkPartDefinitionType
+import suwayomi.tachidesk.graphql.types.ForkPlanConflictType
+import suwayomi.tachidesk.graphql.types.ForkPlanGapType
 import suwayomi.tachidesk.graphql.types.ForkPreviewSourceType
 import suwayomi.tachidesk.graphql.types.ForkProgressSyncStatus
+import suwayomi.tachidesk.graphql.types.ForkSourceOffsetType
 import suwayomi.tachidesk.graphql.types.ForkTrashItemType
+import suwayomi.tachidesk.graphql.types.MergeDedupeStrategy
 import suwayomi.tachidesk.graphql.types.MergeDefaultMode
+import suwayomi.tachidesk.graphql.types.MergeUnnumberedChapterMatching
 import suwayomi.tachidesk.manga.impl.MangaList
 import suwayomi.tachidesk.manga.model.table.MangaTable
 import suwayomi.tachidesk.server.database.dbTransaction
@@ -63,12 +75,36 @@ class ForkQuery {
         val offset: Double,
     )
 
+    /** Which chapters a new merge takes over; applied once when the merge is created. */
+    data class ForkChapterFilterInput(
+        val downloaded: Boolean? = null,
+        val read: Boolean? = null,
+        val bookmarked: Boolean? = null,
+    )
+
+    /** The merge options of the old merge dialog; null fields use the server settings. */
+    data class ForkMergeOptionsInput(
+        val dedupeStrategy: MergeDedupeStrategy? = null,
+        val unnumberedMatching: MergeUnnumberedChapterMatching? = null,
+        val chapterOrder: MergeChapterOrder? = null,
+        val onlyMissingFromLaterSources: Boolean? = null,
+        val chapterFilter: ForkChapterFilterInput? = null,
+    )
+
     data class MergePreviewInput(
         val sourceMangaIds: List<Int>,
         /** Null -> setting 1002 (default MIRROR). */
         val mode: ForkMergeMode? = null,
         val offsets: List<ForkSourceOffsetInput>? = null,
+        val options: ForkMergeOptionsInput? = null,
     )
+
+    /** Saved option sets of the merge dialog, including the ones of an old database. */
+    @RequireAuth
+    fun mergePresets(): List<ForkMergePresetType> {
+        ForkGate.production.require(ForkFeatureAvailability.Feature.MERGE)
+        return ForkMergePresets.list().map { ForkGraphQLMapper.presetType(it) }
+    }
 
     @RequireAuth
     fun mergeInfo(mangaId: Int): ForkMergeInfoType? {
@@ -78,9 +114,9 @@ class ForkQuery {
 
     @RequireAuth
     fun mergePreview(input: MergePreviewInput): ForkMergePreviewType {
-        val request = ForkGraphQLMapper.createRequest(input.sourceMangaIds, input.mode, null, null, input.offsets)
+        val request = ForkGraphQLMapper.createRequest(input.sourceMangaIds, input.mode, null, null, input.offsets, input.options)
         val preview = ForkMergeService.default.preview(request)
-        return ForkGraphQLMapper.preview(preview.plan, input.sourceMangaIds)
+        return ForkGraphQLMapper.preview(preview.plan, input.sourceMangaIds, preview.offsets)
     }
 
     @RequireAuth
@@ -179,17 +215,40 @@ object ForkGraphQLMapper {
         title: String?,
         coverSourceMangaId: Int?,
         offsets: List<ForkQuery.ForkSourceOffsetInput>?,
+        options: ForkQuery.ForkMergeOptionsInput? = null,
     ) = CreateMergeRequest(
         sourceMangaIds = sourceMangaIds,
         mode = mode(mode),
         title = title,
         coverSourceMangaId = coverSourceMangaId,
         offsets = offsets.orEmpty().associate { it.sourceMangaId to it.offset.toFloat() },
+        options = options?.let(::mergeOptions) ?: MergeOptions(),
+        chapterFilter = options?.chapterFilter?.let { MergeChapterFilter(it.downloaded, it.read, it.bookmarked) },
     )
+
+    fun presetType(preset: MergePreset) =
+        ForkMergePresetType(
+            name = preset.name,
+            dedupeStrategy = preset.dedupeStrategy,
+            chapterOrder = preset.chapterOrder,
+            offlineMode = preset.offlineMode,
+            chapterFilter = preset.chapterFilter?.let { ForkChapterFilterType(it.downloaded, it.read, it.bookmarked) },
+            keepFirstMangaChapters = preset.keepFirstMangaChapters,
+            onlyMissingFromLaterSources = preset.onlyMissingFromLaterSources,
+        )
+
+    private fun mergeOptions(input: ForkQuery.ForkMergeOptionsInput) =
+        MergeOptions(
+            dedupeStrategy = input.dedupeStrategy?.name,
+            unnumberedMatching = input.unnumberedMatching?.name,
+            chapterOrder = input.chapterOrder?.name,
+            onlyMissingFromLaterSources = input.onlyMissingFromLaterSources ?: false,
+        )
 
     fun preview(
         plan: MergePlan,
         sourceMangaIds: List<Int>,
+        offsets: Map<Int, Float> = emptyMap(),
     ): ForkMergePreviewType {
         val rows =
             dbTransaction {
@@ -233,6 +292,9 @@ object ForkGraphQLMapper {
             excludedEntryKeys = plan.excludedEntryKeys,
             warnings = plan.warnings,
             chapterCount = plan.entries.size,
+            gaps = plan.gaps.map { ForkPlanGapType(it.after.toDouble(), it.before.toDouble()) },
+            conflicts = plan.conflicts.map { ForkPlanConflictType(it.number.toDouble(), it.keptChapterId, it.duplicateChapterIds) },
+            offsets = offsets.map { (id, offset) -> ForkSourceOffsetType(id, offset.toDouble()) },
         )
     }
 

@@ -17,6 +17,31 @@ enum class MergeMode {
     SPLIT,
 }
 
+/** How the chapters of a merge are ordered (old "Chapter order" list). Null in the options means the mode's default. */
+enum class MergeChapterOrder {
+    INTERLEAVE_BY_CHAPTER_NUMBER,
+    SOURCE_BLOCKS,
+    UPLOAD_DATE,
+    FETCHED_AT,
+    NAME_NATURAL,
+    MANUAL,
+}
+
+/** Which chapters are taken over when the merge is created (old "Chapters to merge"); null means no condition. */
+@Serializable
+data class MergeChapterFilter(
+    val downloaded: Boolean? = null,
+    val read: Boolean? = null,
+    val bookmarked: Boolean? = null,
+) {
+    val isEmpty get() = downloaded == null && read == null && bookmarked == null
+
+    fun matches(chapter: PlanChapter) =
+        (downloaded == null || chapter.isDownloaded == downloaded) &&
+            (read == null || chapter.isRead == read) &&
+            (bookmarked == null || chapter.isBookmarked == bookmarked)
+}
+
 /** `fork_chapter_link.status` / `fork_chapter_part.status`. */
 enum class LinkStatus {
     OK,
@@ -67,6 +92,12 @@ data class MergeOptions(
     /** SPLIT mode: the real chapter ids of the single source that belong to this view. */
     val includedSourceChapterIds: List<Int> = emptyList(),
     val partDefinitions: List<PartDefinition> = emptyList(),
+    /** [MergeChapterOrder] name; null = number order in MIRROR and source blocks in SEQUENCE. */
+    val chapterOrder: String? = null,
+    /** MANUAL order: entry keys in the chosen order; entries that are not listed follow in the default order. */
+    val manualOrder: List<String> = emptyList(),
+    /** Later sources only add chapter numbers that no earlier source has. */
+    val onlyMissingFromLaterSources: Boolean = false,
 )
 
 data class MergeGroupRow(
@@ -95,6 +126,10 @@ data class PlanChapter(
     val uploadDate: Long,
     val pageCount: Int,
     val sourceOrder: Int,
+    val fetchedAt: Long = 0,
+    val isDownloaded: Boolean = false,
+    val isRead: Boolean = false,
+    val isBookmarked: Boolean = false,
 )
 
 data class PlanSource(
@@ -123,8 +158,23 @@ data class PlanEntry(
     val needsManualChoice: Boolean = false,
 )
 
+/** A chapter number that more than one source has. [keptChapterId] is the one shown; the others are its fallbacks or hidden. */
+data class PlanConflict(
+    val number: Float,
+    val keptChapterId: Int?,
+    val duplicateChapterIds: List<Int>,
+)
+
+/** Two neighbouring chapter numbers that are more than 1 apart. */
+data class PlanGap(
+    val after: Float,
+    val before: Float,
+)
+
 data class MergePlan(
     val entries: List<PlanEntry>,
     val excludedEntryKeys: List<String>,
     val warnings: List<String>,
+    val conflicts: List<PlanConflict> = emptyList(),
+    val gaps: List<PlanGap> = emptyList(),
 )
