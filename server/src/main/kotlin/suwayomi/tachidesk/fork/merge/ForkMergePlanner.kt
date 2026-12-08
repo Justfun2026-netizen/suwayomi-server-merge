@@ -294,11 +294,11 @@ object ForkMergePlanner {
         preferredSourceMangaId: Int?,
     ): List<PlanChapter> {
         val byRank = compareBy<PlanChapter>({ rankOf[it.sourceMangaId] ?: Int.MAX_VALUE }, { it.id })
+        // PREFERRED_SOURCE, MANUAL_PER_CHAPTER, KEEP_ALL and KEEP_FIRST_MANGA all go by source rank.
         val strategyOrder: Comparator<PlanChapter> =
             when (strategy) {
                 MergeDedupeStrategy.MOST_PAGES -> compareByDescending<PlanChapter> { it.pageCount }.then(byRank)
                 MergeDedupeStrategy.NEWEST_UPLOAD -> compareByDescending<PlanChapter> { it.uploadDate }.then(byRank)
-                // PREFERRED_SOURCE, MANUAL_PER_CHAPTER, KEEP_ALL and KEEP_FIRST_MANGA all go by source rank.
                 else -> byRank
             }
         val preferredFirst =

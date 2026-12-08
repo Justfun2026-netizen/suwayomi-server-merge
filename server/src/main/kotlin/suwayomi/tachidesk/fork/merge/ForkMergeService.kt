@@ -169,8 +169,8 @@ class ForkMergeService(
     private fun createPrepared(
         request: CreateMergeRequest,
         now: Long,
-    ): MergeResult {
-        return run {
+    ): MergeResult =
+        run {
             val sourceRows =
                 MangaTable
                     .selectAll()
@@ -246,7 +246,6 @@ class ForkMergeService(
                 )
             MergeResult(groupId, mergedMangaId, journalId, reconcile, warnings)
         }
-    }
 
     /** D20: each group in its own transaction; one failure never hides or undoes the others. */
     fun createBatch(requests: List<CreateMergeRequest>): List<BatchMergeOutcome> {
