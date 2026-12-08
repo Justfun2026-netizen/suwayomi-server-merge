@@ -114,6 +114,10 @@ object ForkMergeRepository {
                         uploadDate = it[ChapterTable.date_upload],
                         pageCount = it[ChapterTable.pageCount],
                         sourceOrder = it[ChapterTable.sourceOrder],
+                        fetchedAt = it[ChapterTable.fetchedAt],
+                        isDownloaded = it[ChapterTable.isDownloaded],
+                        isRead = it[ChapterTable.isRead],
+                        isBookmarked = it[ChapterTable.isBookmarked],
                     )
                 }.groupBy { it.sourceMangaId }
         }
