@@ -219,7 +219,10 @@ object ForkMergePlanner {
         if (filter == null || filter.isEmpty) {
             emptySet()
         } else {
-            plan.entries.filterNot { filter.matches(it.primary) }.map { it.entryKey }.toSet()
+            plan.entries
+                .filterNot { filter.matches(it.primary) }
+                .map { it.entryKey }
+                .toSet()
         }
 
     /** Sources that have chapters but none that pass the filter: such a merge would be a partial merge and is refused. */
@@ -257,12 +260,12 @@ object ForkMergePlanner {
         return groups.flatMap { (key, candidates) ->
             val preferred = options.preferredSourceByEntry[key]
             val ordered = sortCandidates(candidates, strategy, rankOf, preferred)
+            // KEEP_FIRST_MANGA: all chapters of the first source stay, even when it has the same number twice.
+            val firstSourceChapters = ordered.filter { rankOf[it.sourceMangaId] == firstRank }
             val ownEntries =
                 when (strategy) {
                     MergeDedupeStrategy.KEEP_ALL -> ordered
-                    // All chapters of the first source stay, even when it has the same number twice.
-                    MergeDedupeStrategy.KEEP_FIRST_MANGA ->
-                        ordered.filter { rankOf[it.sourceMangaId] == firstRank }.takeIf { it.size > 1 }.orEmpty()
+                    MergeDedupeStrategy.KEEP_FIRST_MANGA -> if (firstSourceChapters.size > 1) firstSourceChapters else emptyList()
                     else -> emptyList()
                 }
             if (ownEntries.isNotEmpty()) {
@@ -293,13 +296,10 @@ object ForkMergePlanner {
         val byRank = compareBy<PlanChapter>({ rankOf[it.sourceMangaId] ?: Int.MAX_VALUE }, { it.id })
         val strategyOrder: Comparator<PlanChapter> =
             when (strategy) {
-                MergeDedupeStrategy.PREFERRED_SOURCE,
-                MergeDedupeStrategy.MANUAL_PER_CHAPTER,
-                MergeDedupeStrategy.KEEP_ALL,
-                MergeDedupeStrategy.KEEP_FIRST_MANGA,
-                -> byRank
                 MergeDedupeStrategy.MOST_PAGES -> compareByDescending<PlanChapter> { it.pageCount }.then(byRank)
                 MergeDedupeStrategy.NEWEST_UPLOAD -> compareByDescending<PlanChapter> { it.uploadDate }.then(byRank)
+                // PREFERRED_SOURCE, MANUAL_PER_CHAPTER, KEEP_ALL and KEEP_FIRST_MANGA all go by source rank.
+                else -> byRank
             }
         val preferredFirst =
             compareBy<PlanChapter> { if (preferredSourceMangaId != null && it.sourceMangaId == preferredSourceMangaId) 0 else 1 }
@@ -326,16 +326,14 @@ object ForkMergePlanner {
         val numbered = { entry: PlanEntry -> if (entry.number >= 0f) 0 else 1 }
         val number = { entry: PlanEntry -> if (entry.number >= 0f) entry.number else 0f }
         val tail = compareBy<PlanEntry>(rank, { it.primary.sourceOrder }, { it.entryKey })
+        val position = manualOrder.withIndex().associate { it.value to it.index }
         return when (order) {
             MergeChapterOrder.INTERLEAVE_BY_CHAPTER_NUMBER -> mirrorOrder(rankOf)
             MergeChapterOrder.SOURCE_BLOCKS -> compareBy<PlanEntry>(rank, numbered, number).then(tail)
             MergeChapterOrder.UPLOAD_DATE -> compareBy<PlanEntry>({ it.primary.uploadDate }, numbered, number).then(tail)
             MergeChapterOrder.FETCHED_AT -> compareBy<PlanEntry>({ it.primary.fetchedAt }, numbered, number).then(tail)
             MergeChapterOrder.NAME_NATURAL -> Comparator<PlanEntry> { a, b -> naturalCompare(displayName(a), displayName(b)) }.then(tail)
-            MergeChapterOrder.MANUAL -> {
-                val position = manualOrder.withIndex().associate { it.value to it.index }
-                compareBy<PlanEntry> { position[it.entryKey] ?: Int.MAX_VALUE }.then(mirrorOrder(rankOf))
-            }
+            MergeChapterOrder.MANUAL -> compareBy<PlanEntry> { position[it.entryKey] ?: Int.MAX_VALUE }.then(mirrorOrder(rankOf))
         }
     }
 
