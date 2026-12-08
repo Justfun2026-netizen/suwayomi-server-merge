@@ -31,7 +31,7 @@ class ForkMergeOptionsTest {
     ) = PlanChapter(
         id = nextId++,
         sourceMangaId = source,
-        url = "/$source/${nextId}",
+        url = "/$source/$nextId",
         name = name,
         number = number,
         scanlator = null,
