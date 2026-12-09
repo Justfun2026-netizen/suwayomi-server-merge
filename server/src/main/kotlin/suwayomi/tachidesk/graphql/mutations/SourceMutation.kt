@@ -27,6 +27,7 @@ import suwayomi.tachidesk.graphql.types.SourceMetaType
 import suwayomi.tachidesk.graphql.types.SourceType
 import suwayomi.tachidesk.graphql.types.preferenceOf
 import suwayomi.tachidesk.graphql.types.updateFilterList
+import suwayomi.tachidesk.manga.impl.LocalLibraryRefresh
 import suwayomi.tachidesk.manga.impl.MangaList.insertOrUpdate
 import suwayomi.tachidesk.manga.impl.Source
 import suwayomi.tachidesk.manga.impl.util.source.GetSource
@@ -349,4 +350,41 @@ class SourceMutation {
             )
         }
     }
+
+    data class RefreshLocalLibraryInput(
+        val clientMutationId: String? = null,
+    )
+
+    data class RefreshLocalLibraryPayload(
+        val clientMutationId: String?,
+        val foldersScanned: Int,
+        val foldersConverted: Int,
+        val comicInfoRebuilt: Int,
+        val comicInfoKept: Int,
+        val mangaUpdated: Int,
+        val chaptersUpdated: Int,
+        val failed: Int,
+        val failureSamples: List<String>,
+    )
+
+    /**
+     * Refreshes the whole Local library: converts downloader folders, rebuilds the generated ComicInfo.xml
+     * files from the latest contentV2.json and reads the details and chapters of every local manga again.
+     */
+    @RequireAuth
+    fun refreshLocalLibrary(input: RefreshLocalLibraryInput): CompletableFuture<RefreshLocalLibraryPayload> =
+        future {
+            val result = LocalLibraryRefresh.refresh()
+            RefreshLocalLibraryPayload(
+                clientMutationId = input.clientMutationId,
+                foldersScanned = result.foldersScanned,
+                foldersConverted = result.foldersConverted,
+                comicInfoRebuilt = result.comicInfoRebuilt,
+                comicInfoKept = result.comicInfoKept,
+                mangaUpdated = result.mangaUpdated,
+                chaptersUpdated = result.chaptersUpdated,
+                failed = result.failed,
+                failureSamples = result.failureSamples,
+            )
+        }
 }

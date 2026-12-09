@@ -96,7 +96,14 @@ object MangaList {
                     .apply {
                         mangaToUpdate.forEach { (sManga, manga) ->
                             addBatch(EntityID(manga[MangaTable.id].value, MangaTable))
-                            this[MangaTable.title] = sManga.title
+                            // a local manga's title comes from its ComicInfo.xml once the details were fetched:
+                            // the folder name must not overwrite it each time the folder list is read
+                            this[MangaTable.title] =
+                                if (sourceId == LocalSource.ID && manga[MangaTable.initialized]) {
+                                    manga[MangaTable.title]
+                                } else {
+                                    sManga.title
+                                }
                             this[MangaTable.artist] = sManga.artist ?: manga[MangaTable.artist]
                             this[MangaTable.author] = sManga.author ?: manga[MangaTable.author]
                             this[MangaTable.description] = sManga.description ?: manga[MangaTable.description]

@@ -38,10 +38,11 @@ class LocalMetadataTest {
 
     private fun tempDir(): File = Files.createTempDirectory("local-test").toFile().also { it.deleteOnExit() }
 
-    private fun File.touch(path: String): File = File(this, path).also {
-        it.parentFile.mkdirs()
-        it.writeText("x")
-    }
+    private fun File.touch(path: String): File =
+        File(this, path).also {
+            it.parentFile.mkdirs()
+            it.writeText("x")
+        }
 
     @Test
     fun contentJsonIsConvertedToComicInfoFields() {
@@ -159,7 +160,18 @@ class LocalMetadataTest {
         assertEquals(2, LocalLayout.mangaDirectories(root).size)
     }
 
-    private fun downloaderFolder(root: File, name: String = "lee gwang-su - Sword", pages: Int = 3): File {
+    private fun namesIn(dir: File): List<String> = dir.listFiles().orEmpty().map { it.name }.sorted()
+
+    private fun treeOf(dir: File): List<String> {
+        val paths = dir.walkTopDown().map { it.relativeTo(dir).path }
+        return paths.sorted().toList()
+    }
+
+    private fun downloaderFolder(
+        root: File,
+        name: String = "lee gwang-su - Sword",
+        pages: Int = 3,
+    ): File {
         File(root, name).mkdirs()
         (1..pages).forEach { root.touch("$name/%05d.webp".format(it)) }
         root.touch("$name/thumb.jpg")
@@ -182,8 +194,8 @@ class LocalMetadataTest {
         // cover is the series cover now, nothing loose is left
         assertTrue(File(dir, "cover.jpg").isFile)
         assertFalse(File(dir, "thumb.jpg").exists())
-        assertEquals(0, dir.listFiles().orEmpty().count { it.name.endsWith(".webp") })
-        assertEquals(listOf("Chapter 1", "cover.jpg"), dir.listFiles().orEmpty().map { it.name }.sorted())
+        assertEquals(0, namesIn(dir).count { it.endsWith(".webp") })
+        assertEquals(listOf("Chapter 1", "cover.jpg"), namesIn(dir))
         // the result is a normal series: not flat, not split into chapter "manga"
         assertFalse(LocalLayout.isFlatManga(dir))
         assertEquals(listOf(dir.name), LocalLayout.mangaDirectories(root).map { it.name })
@@ -194,9 +206,9 @@ class LocalMetadataTest {
         val root = tempDir()
         val dir = downloaderFolder(root)
         assertNotNull(LocalFolderConverter.convert(dir, listOf(root)))
-        val before = dir.walkTopDown().map { it.relativeTo(dir).path }.sorted().toList()
+        val before = treeOf(dir)
         assertNull(LocalFolderConverter.convert(dir, listOf(root)))
-        assertEquals(before, dir.walkTopDown().map { it.relativeTo(dir).path }.sorted().toList())
+        assertEquals(before, treeOf(dir))
     }
 
     @Test
