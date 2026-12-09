@@ -160,7 +160,10 @@ class LocalMetadataTest {
         assertEquals(2, LocalLayout.mangaDirectories(root).size)
     }
 
-    private fun namesIn(dir: File): List<String> = dir.listFiles().orEmpty().map { it.name }.sorted()
+    private fun namesIn(dir: File): List<String> {
+        val files = dir.listFiles().orEmpty()
+        return files.map { it.name }.sorted()
+    }
 
     private fun treeOf(dir: File): List<String> {
         val paths = dir.walkTopDown().map { it.relativeTo(dir).path }
