@@ -10,7 +10,6 @@ package eu.kanade.tachiyomi.source.local.metadata
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -81,7 +80,8 @@ object ContentJsonConverter {
 
         val match = chapterSuffix.find(title)
         val series = match?.let { title.substring(0, it.range.first).trim() }?.takeIf { it.isNotEmpty() } ?: title
-        val label = match?.takeIf { series != title }?.groups?.get(1)?.value?.trim()
+        val labelGroup = match?.takeIf { series != title }?.groups?.get(1)
+        val label = labelGroup?.value?.trim()
 
         val lastSegment = url.trim('/').substringAfterLast('/')
         val number =
@@ -163,13 +163,13 @@ object ContentJsonConverter {
     private fun escape(value: String): String =
         buildString(value.length) {
             for (c in value) {
+                // characters that are not allowed in XML 1.0 are dropped
                 when {
                     c == '&' -> append("&amp;")
                     c == '<' -> append("&lt;")
                     c == '>' -> append("&gt;")
                     c == '"' -> append("&quot;")
                     c == '\'' -> append("&apos;")
-                    // characters that are not allowed in XML 1.0
                     c < ' ' && c != '\n' && c != '\t' && c != '\r' -> Unit
                     else -> append(c)
                 }

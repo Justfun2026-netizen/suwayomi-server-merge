@@ -78,6 +78,7 @@ object LocalLibraryRefresher {
         var kept = 0
         var failed = 0
         val samples = mutableListOf<String>()
+
         fun count(write: () -> Write?) {
             try {
                 when (write()) {
@@ -108,7 +109,14 @@ object LocalLibraryRefresher {
         val seriesJson = jsonOf(dir)?.takeIf { it.visible } ?: chapterJsons.values.firstNotNullOfOrNull { it }
         if (seriesJson != null) count { writeComicInfo(dir, seriesJson) }
 
-        return Result(folders = 1, converted = converted, rebuilt = rebuilt, keptHandWritten = kept, failed = failed, failureSamples = samples)
+        return Result(
+            folders = 1,
+            converted = converted,
+            rebuilt = rebuilt,
+            keptHandWritten = kept,
+            failed = failed,
+            failureSamples = samples,
+        )
     }
 
     private class Json(
