@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.source.local.image
 
+import eu.kanade.tachiyomi.source.local.io.LocalLayout
 import eu.kanade.tachiyomi.source.local.io.LocalSourceFileSystem
 import eu.kanade.tachiyomi.source.model.SManga
 import suwayomi.tachidesk.manga.impl.util.storage.ImageUtil
@@ -14,8 +15,9 @@ class LocalCoverManager(
     fun find(mangaUrl: String): File? =
         fileSystem
             .getFilesInMangaDirectory(mangaUrl)
-            // Get all file whose names start with 'cover'
-            .filter { it.isFile && it.nameWithoutExtension.equals("cover", ignoreCase = true) }
+            // Files named 'cover' (or the downloader's 'thumb'); 'cover' wins when both exist
+            .filter { it.isFile && LocalLayout.isCover(it) }
+            .sortedBy { if (it.nameWithoutExtension.equals("cover", ignoreCase = true)) 0 else 1 }
             // Get the first actual image
             .firstOrNull {
                 ImageUtil.isImage(it.name) { it.inputStream() }
