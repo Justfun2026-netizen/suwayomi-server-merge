@@ -1,4 +1,4 @@
-package eu.kanade.tachiyomi.source.local
+package suwayomi.tachidesk.manga.impl.local
 
 /*
  * Copyright (C) Contributors to the Suwayomi project
@@ -7,6 +7,7 @@ package eu.kanade.tachiyomi.source.local
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import eu.kanade.tachiyomi.source.local.LocalSource
 import eu.kanade.tachiyomi.source.local.image.LocalCoverManager
 import eu.kanade.tachiyomi.source.local.io.LocalSourceFileSystem
 import eu.kanade.tachiyomi.source.model.SManga

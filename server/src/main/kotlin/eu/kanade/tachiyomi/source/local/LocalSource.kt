@@ -245,8 +245,10 @@ class LocalSource(
                         setMangaDetailsFromComicInfoFile(comicInfoXml.byteInputStream(StandardCharsets.UTF_8), manga)
                     }
 
-                    // Copy ComicInfo.xml from chapter archive to top level if found
-                    noXmlFile == null -> {
+                    // Copy ComicInfo.xml from a chapter archive or chapter folder to the top level if found.
+                    // A ".noxml" marker only says "nothing was found last time": it must not hide a file that
+                    // appeared since, so the search runs every time and the marker follows its result.
+                    else -> {
                         val chapterArchives =
                             mangaDirFiles
                                 .filter(Archive::isSupported)
@@ -259,9 +261,9 @@ class LocalSource(
                             copyComicInfoFileFromArchive(chapterArchives, folderPath)
                                 ?: copyComicInfoFileFromDirectory(mangaDirFiles.filter { it.isDirectory }, folderPath)
                         if (copiedFile != null) {
+                            noXmlFile?.delete()
                             setMangaDetailsFromComicInfoFile(copiedFile.inputStream(), manga)
-                        } else {
-                            // Avoid re-scanning
+                        } else if (noXmlFile == null) {
                             File("$folderPath/.noxml").createNewFile()
                         }
                     }
