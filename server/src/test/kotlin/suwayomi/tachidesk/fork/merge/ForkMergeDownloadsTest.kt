@@ -54,6 +54,15 @@ class ForkMergeDownloadsTest : ApplicationTest() {
         ForkTestFixtures.reset()
     }
 
+    private fun mirror(
+        first: Int,
+        second: Int,
+        offline: String? = null,
+    ): MergeResult {
+        val options = MergeOptions(offlineMode = offline)
+        return service.create(CreateMergeRequest(listOf(first, second), MergeMode.MIRROR, options = options))
+    }
+
     private class Pair2(
         val a: Int,
         val b: Int,
@@ -72,7 +81,7 @@ class ForkMergeDownloadsTest : ApplicationTest() {
     fun `a materialize merge queues the real chapters behind it once`() {
         val s = twoSources()
         val created =
-            service.create(CreateMergeRequest(listOf(s.a, s.b), MergeMode.MIRROR, options = MergeOptions(offlineMode = "MATERIALIZE")))
+            mirror(s.a, s.b, "MATERIALIZE")
 
         assertEquals(1, queued.size)
         assertEquals(s.chaptersOfA.toSet(), queued.single().toSet(), "mirrored chapters are queued once, from the preferred source")
@@ -83,21 +92,21 @@ class ForkMergeDownloadsTest : ApplicationTest() {
     @Test
     fun `the old mode name is understood too`() {
         val s = twoSources()
-        service.create(CreateMergeRequest(listOf(s.a, s.b), MergeMode.MIRROR, options = MergeOptions(offlineMode = "MATERIALIZE_MERGED_DOWNLOADS")))
+        mirror(s.a, s.b, "MATERIALIZE_MERGED_DOWNLOADS")
         assertEquals(1, queued.size)
     }
 
     @Test
     fun `use existing downloads and online only queue nothing at creation`() {
         val s = twoSources()
-        service.create(CreateMergeRequest(listOf(s.a, s.b), MergeMode.MIRROR))
+        mirror(s.a, s.b)
         assertTrue(queued.isEmpty())
 
         val c = ForkTestFixtures.manga("Series C")
         val d = ForkTestFixtures.manga("Series D")
         ForkTestFixtures.chapter(c, 1f, 1)
         ForkTestFixtures.chapter(d, 1f, 1)
-        service.create(CreateMergeRequest(listOf(c, d), MergeMode.MIRROR, options = MergeOptions(offlineMode = "ONLINE_ONLY")))
+        mirror(c, d, "ONLINE_ONLY")
         assertTrue(queued.isEmpty())
     }
 
@@ -106,7 +115,7 @@ class ForkMergeDownloadsTest : ApplicationTest() {
         val s = twoSources()
         enqueueFails = true
         val created =
-            service.create(CreateMergeRequest(listOf(s.a, s.b), MergeMode.MIRROR, options = MergeOptions(offlineMode = "MATERIALIZE")))
+            mirror(s.a, s.b, "MATERIALIZE")
 
         assertEquals(3, ForkTestFixtures.chaptersOf(created.mergedMangaId).size)
         assertTrue(created.warnings.any { it.contains("could not be queued") && it.contains("queue is full") })
@@ -116,7 +125,7 @@ class ForkMergeDownloadsTest : ApplicationTest() {
     fun `download all queues the real chapters even for an online only merge`() {
         val s = twoSources()
         val created =
-            service.create(CreateMergeRequest(listOf(s.a, s.b), MergeMode.MIRROR, options = MergeOptions(offlineMode = "ONLINE_ONLY")))
+            mirror(s.a, s.b, "ONLINE_ONLY")
 
         assertEquals(3, service.downloadAll(created.mergedMangaId))
         assertEquals(s.chaptersOfA.toSet(), queued.single().toSet())
@@ -133,7 +142,7 @@ class ForkMergeDownloadsTest : ApplicationTest() {
     fun `an online only merge is not downloaded by the stock queue, a normal one is redirected to its sources`() {
         val s = twoSources()
         val online =
-            service.create(CreateMergeRequest(listOf(s.a, s.b), MergeMode.MIRROR, options = MergeOptions(offlineMode = "ONLINE_ONLY")))
+            mirror(s.a, s.b, "ONLINE_ONLY")
         val onlineRows = ForkTestFixtures.chaptersOf(online.mergedMangaId)
         assertEquals(emptyList(), ForkMergeHooks.redirectDownloads(onlineRows))
 
@@ -141,7 +150,7 @@ class ForkMergeDownloadsTest : ApplicationTest() {
         val d = ForkTestFixtures.manga("Series D")
         val chaptersOfC = (1..2).map { ForkTestFixtures.chapter(c, it.toFloat(), it) }
         (1..2).forEach { ForkTestFixtures.chapter(d, it.toFloat(), it) }
-        val normal = service.create(CreateMergeRequest(listOf(c, d), MergeMode.MIRROR))
+        val normal = mirror(c, d)
         val redirected = ForkMergeHooks.redirectDownloads(ForkTestFixtures.chaptersOf(normal.mergedMangaId))
         assertNotNull(redirected)
         assertEquals(chaptersOfC.toSet(), redirected.toSet())
@@ -163,7 +172,7 @@ class ForkMergeDownloadsTest : ApplicationTest() {
     fun `creating a merge reports its stages and ends with done and the merged manga`() {
         val s = twoSources()
         lateinit var created: MergeResult
-        val events = recordProgress { created = service.create(CreateMergeRequest(listOf(s.a, s.b), MergeMode.MIRROR)) }
+        val events = recordProgress { created = mirror(s.a, s.b) }
 
         val stages = events.map { it.stage }
         assertEquals(
