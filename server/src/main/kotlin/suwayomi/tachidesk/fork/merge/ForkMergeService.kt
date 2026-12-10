@@ -181,7 +181,8 @@ class ForkMergeService(
                 ForkMergeProgress.emit(MergeProgressStage.ERROR, e.message ?: "Merge failed", 0, total)
                 throw e
             }
-        ForkMergeProgress.emit(MergeProgressStage.DONE, "Merge complete", created.reconcile.total, created.reconcile.total, created.mergedMangaId)
+        val chapterTotal = created.reconcile.total
+        ForkMergeProgress.emit(MergeProgressStage.DONE, "Merge complete", chapterTotal, chapterTotal, created.mergedMangaId)
         return downloadAfterCreate(created, request.options)
     }
 
@@ -201,7 +202,8 @@ class ForkMergeService(
             created
         } catch (e: Exception) {
             logger.warn(e) { "Queueing the downloads of merge ${created.groupId} failed" }
-            created.copy(warnings = created.warnings + "The merge was created, but its chapters could not be queued for download: ${e.message}")
+            val warning = "The merge was created, but its chapters could not be queued for download: ${e.message}"
+            created.copy(warnings = created.warnings + warning)
         }
     }
 
