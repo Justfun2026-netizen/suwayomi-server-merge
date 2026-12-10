@@ -91,9 +91,12 @@ class ForkMergeHealth(
 
         var repaired = 0
         if (repair) {
+            val before = dbTransaction { findIssues(mergedMangaId) }
             val reconciled = merge.reconcile(group.id)
-            repaired += reconciled.added + reconciled.removed + reconciled.updated
-            repaired += syncPageCounts(mergedMangaId)
+            syncPageCounts(mergedMangaId)
+            val after = dbTransaction { findIssues(mergedMangaId) }
+            // what a repair did: problems that are gone, plus chapters the re-plan added or removed
+            repaired = (before.size - after.size).coerceAtLeast(0) + reconciled.added + reconciled.removed
             if (repaired > 0) {
                 ForkJournal.record(
                     ForkOperation.DOCTOR_REPAIR,

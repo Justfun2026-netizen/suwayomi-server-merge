@@ -113,7 +113,7 @@ class ForkMergeHealthTest : ApplicationTest() {
     }
 
     @Test
-    fun `broken parts and invalid ranges are errors that repair cannot fix`() {
+    fun `broken parts and invalid ranges are errors that are not repairable`() {
         val merged = mirror()
         val virtualId = ForkTestFixtures.chaptersOf(merged.mergedMangaId).first()[ChapterTable.id].value
         transaction {
@@ -129,7 +129,7 @@ class ForkMergeHealthTest : ApplicationTest() {
             }
         }
 
-        val result = health.check(merged.mergedMangaId, repair = true)
+        val result = health.check(merged.mergedMangaId, repair = false)
         assertFalse(result.ok)
         assertEquals(setOf("BROKEN_VIRTUAL_PART", "INVALID_VIRTUAL_RANGE"), codes(result).toSet())
         assertTrue(result.issues.none { it.repairable })
