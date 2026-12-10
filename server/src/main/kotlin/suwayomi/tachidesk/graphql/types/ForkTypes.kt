@@ -296,3 +296,21 @@ data class MergeProgressType(
     val total: Int,
     val mergedMangaId: Int?,
 )
+
+data class MergeHealthIssueType(
+    val severity: String,
+    val code: String,
+    val message: String,
+    val mangaId: Int,
+    val chapterId: Int?,
+    val sourceMangaId: Int?,
+    val sourceChapterId: Int?,
+    val repairable: Boolean,
+)
+
+data class MergeHealthResultType(
+    val mergedMangaId: Int,
+    val ok: Boolean,
+    val issues: List<MergeHealthIssueType>,
+    val repaired: Int,
+)

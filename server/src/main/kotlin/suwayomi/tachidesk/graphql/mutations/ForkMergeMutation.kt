@@ -14,6 +14,7 @@ import suwayomi.tachidesk.fork.lifecycle.ForkLifecycleExecutor
 import suwayomi.tachidesk.fork.lifecycle.LifecycleAction
 import suwayomi.tachidesk.fork.lifecycle.LifecycleActionRequest
 import suwayomi.tachidesk.fork.merge.ForkChapterPartService
+import suwayomi.tachidesk.fork.merge.ForkMergeHealth
 import suwayomi.tachidesk.fork.merge.ForkMergePresets
 import suwayomi.tachidesk.fork.merge.ForkMergeService
 import suwayomi.tachidesk.fork.merge.ForkMergeUpdater
@@ -40,6 +41,8 @@ import suwayomi.tachidesk.graphql.types.ForkPurgePreviewType
 import suwayomi.tachidesk.graphql.types.ForkReconcileResultType
 import suwayomi.tachidesk.graphql.types.ForkSourceUpdateResultType
 import suwayomi.tachidesk.graphql.types.MergeDedupeStrategy
+import suwayomi.tachidesk.graphql.types.MergeHealthIssueType
+import suwayomi.tachidesk.graphql.types.MergeHealthResultType
 import suwayomi.tachidesk.graphql.types.MergeOfflineMode
 import suwayomi.tachidesk.server.JavalinSetup.future
 import java.util.concurrent.CompletableFuture
@@ -299,6 +302,43 @@ class ForkMergeMutation {
     fun deleteMergePreset(input: DeleteMergePresetInput): DeleteMergePresetPayload {
         ForkGate.production.require(ForkFeatureAvailability.Feature.MERGE)
         return DeleteMergePresetPayload(input.clientMutationId, ForkMergePresets.delete(input.name))
+    }
+
+    data class MergeHealthInput(
+        val clientMutationId: String? = null,
+        val mergedMangaId: Int,
+        val repair: Boolean? = null,
+    )
+
+    data class MergeHealthPayload(
+        val clientMutationId: String?,
+        val result: MergeHealthResultType,
+    )
+
+    /** Health check of one merge; with `repair` it re-links, re-plans and corrects page counts first (old mergeHealth). */
+    @RequireAuth
+    fun mergeHealth(input: MergeHealthInput): MergeHealthPayload {
+        val result = ForkMergeHealth.default.check(input.mergedMangaId, input.repair ?: false)
+        return MergeHealthPayload(
+            input.clientMutationId,
+            MergeHealthResultType(
+                result.mergedMangaId,
+                result.ok,
+                result.issues.map {
+                    MergeHealthIssueType(
+                        it.severity,
+                        it.code,
+                        it.message,
+                        it.mangaId,
+                        it.chapterId,
+                        it.sourceMangaId,
+                        it.sourceChapterId,
+                        it.repairable,
+                    )
+                },
+                result.repaired,
+            ),
+        )
     }
 
     data class DownloadMergedMangaInput(
