@@ -191,10 +191,7 @@ class ForkMergeHealth(
                 .selectAll()
                 .where { ForkChapterPartTable.mergedChapterId inList virtualIds }
                 .toList()
-        val partChapters =
-            partSourceIds.mapNotNull { it[ForkChapterPartTable.sourceChapterId] }.distinct().let { ids ->
-                if (ids.isEmpty()) emptySet() else ChapterTable.selectAll().where { ChapterTable.id inList ids }.map { it[ChapterTable.id].value }.toSet()
-            }
+        val partChapters = existingChapterIds(partSourceIds.mapNotNull { it[ForkChapterPartTable.sourceChapterId] })
         partSourceIds.forEach { part ->
             val sourceChapterId = part[ForkChapterPartTable.sourceChapterId]
             val chapterId = part[ForkChapterPartTable.mergedChapterId]
@@ -226,6 +223,12 @@ class ForkMergeHealth(
             }
         }
         return issues
+    }
+
+    private fun existingChapterIds(ids: List<Int>): Set<Int> {
+        if (ids.isEmpty()) return emptySet()
+        val rows = ChapterTable.selectAll().where { ChapterTable.id inList ids.distinct() }
+        return rows.map { it[ChapterTable.id].value }.toSet()
     }
 
     /** Whole-chapter links: the merged chapter's known page count follows its source chapter (old repair). */
