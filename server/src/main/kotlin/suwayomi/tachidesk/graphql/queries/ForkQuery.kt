@@ -59,6 +59,7 @@ import suwayomi.tachidesk.graphql.types.ForkSourceOffsetType
 import suwayomi.tachidesk.graphql.types.ForkTrashItemType
 import suwayomi.tachidesk.graphql.types.MergeDedupeStrategy
 import suwayomi.tachidesk.graphql.types.MergeDefaultMode
+import suwayomi.tachidesk.graphql.types.MergeOfflineMode
 import suwayomi.tachidesk.graphql.types.MergeUnnumberedChapterMatching
 import suwayomi.tachidesk.manga.impl.MangaList
 import suwayomi.tachidesk.manga.model.table.MangaTable
@@ -88,6 +89,7 @@ class ForkQuery {
         val unnumberedMatching: MergeUnnumberedChapterMatching? = null,
         val chapterOrder: MergeChapterOrder? = null,
         val onlyMissingFromLaterSources: Boolean? = null,
+        val offlineMode: MergeOfflineMode? = null,
         val chapterFilter: ForkChapterFilterInput? = null,
     )
 
@@ -243,6 +245,7 @@ object ForkGraphQLMapper {
             unnumberedMatching = input.unnumberedMatching?.name,
             chapterOrder = input.chapterOrder?.name,
             onlyMissingFromLaterSources = input.onlyMissingFromLaterSources ?: false,
+            offlineMode = input.offlineMode?.name,
         )
 
     fun preview(

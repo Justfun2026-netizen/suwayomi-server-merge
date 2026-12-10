@@ -277,3 +277,22 @@ data class ForkMigrationCheckType(
     val allowed: Boolean,
     val reason: String?,
 )
+
+enum class MergeProgressStage {
+    VALIDATING,
+    COLLECTING_CHAPTERS,
+    DEDUPLICATING,
+    SORTING,
+    INSERTING,
+    REMOVING_SOURCES_FROM_LIBRARY,
+    DONE,
+    ERROR,
+}
+
+data class MergeProgressType(
+    val stage: MergeProgressStage,
+    val message: String?,
+    val done: Int,
+    val total: Int,
+    val mergedMangaId: Int?,
+)

@@ -42,8 +42,11 @@ import suwayomi.tachidesk.fork.progress.ForkProgressResolver
 import suwayomi.tachidesk.fork.progress.ProgressState
 import suwayomi.tachidesk.fork.require
 import suwayomi.tachidesk.graphql.types.MergeChapterDisplay
+import suwayomi.tachidesk.graphql.types.MergeOfflineMode
+import suwayomi.tachidesk.graphql.types.MergeProgressStage
 import suwayomi.tachidesk.graphql.types.MergeTrackerPolicy
 import suwayomi.tachidesk.manga.impl.CategoryManga
+import suwayomi.tachidesk.manga.impl.download.DownloadManager
 import suwayomi.tachidesk.manga.impl.util.lang.EMPTY
 import suwayomi.tachidesk.manga.model.table.ChapterTable
 import suwayomi.tachidesk.manga.model.table.MangaTable
@@ -113,6 +116,8 @@ class ForkMergeService(
     private val gate: ForkGate = ForkGate.production,
     private val policy: () -> ForkMergePolicy = ForkMergePolicy::fromConfig,
     private val progressPolicy: () -> ForkProgressPolicy = ForkProgressPolicy::fromConfig,
+    /** Puts real chapters into the download queue (the stock queue; tests record the ids instead). */
+    private val enqueueDownloads: (List<Int>) -> Unit = { DownloadManager.enqueue(DownloadManager.EnqueueInput(it)) },
 ) {
     private val logger = KotlinLogging.logger {}
 
@@ -159,11 +164,55 @@ class ForkMergeService(
     fun create(request: CreateMergeRequest): MergeResult {
         gate.require(Feature.MERGE)
         ForkMergedSource.ensureRegistered()
-        return dbTransaction {
-            validate(request)
-            val prepared = prepare(request)
-            createPrepared(prepared, ForkClock.now())
+        val total = request.sourceMangaIds.size
+        ForkMergeProgress.emit(MergeProgressStage.VALIDATING, "Validating source manga", 0, total)
+        val created =
+            try {
+                dbTransaction {
+                    validate(request)
+                    ForkMergeProgress.emit(MergeProgressStage.COLLECTING_CHAPTERS, "Collecting chapters", 1, total)
+                    val prepared = prepare(request)
+                    ForkMergeProgress.emit(MergeProgressStage.DEDUPLICATING, "Removing duplicate chapters", 0, total)
+                    ForkMergeProgress.emit(MergeProgressStage.SORTING, "Sorting chapters", 0, total)
+                    ForkMergeProgress.emit(MergeProgressStage.INSERTING, "Creating merged manga", 0, total)
+                    createPrepared(prepared, ForkClock.now())
+                }
+            } catch (e: Exception) {
+                ForkMergeProgress.emit(MergeProgressStage.ERROR, e.message ?: "Merge failed", 0, total)
+                throw e
+            }
+        ForkMergeProgress.emit(MergeProgressStage.DONE, "Merge complete", created.reconcile.total, created.reconcile.total, created.mergedMangaId)
+        return downloadAfterCreate(created, request.options)
+    }
+
+    /**
+     * Old "materialize" offline mode: after the merge is committed, the real chapters behind it are queued for
+     * download. Outside the transaction, so a download problem can never undo the merge (it becomes a warning).
+     */
+    private fun downloadAfterCreate(
+        created: MergeResult,
+        options: MergeOptions,
+    ): MergeResult {
+        val mode = options.offlineMode?.let(ForkMergePresetFormat::offlineOf) ?: policy().offlineMode
+        if (mode != MergeOfflineMode.MATERIALIZE) return created
+        return try {
+            val ids = ForkMergeHooks.sourceChapterIdsOf(created.mergedMangaId)
+            if (ids.isNotEmpty()) enqueueDownloads(ids)
+            created
+        } catch (e: Exception) {
+            logger.warn(e) { "Queueing the downloads of merge ${created.groupId} failed" }
+            created.copy(warnings = created.warnings + "The merge was created, but its chapters could not be queued for download: ${e.message}")
         }
+    }
+
+    /** "Download all" of an existing merge: its real chapters, once each, whatever its offline mode. */
+    fun downloadAll(mergedMangaId: Int): Int {
+        gate.require(Feature.MERGE)
+        ForkMergeRepository.groupByMergedManga(mergedMangaId)
+            ?: throw ForkRequestException("NOT_MERGED", "Manga $mergedMangaId is not a merged manga")
+        val ids = ForkMergeHooks.sourceChapterIdsOf(mergedMangaId)
+        if (ids.isNotEmpty()) enqueueDownloads(ids)
+        return ids.size
     }
 
     private fun createPrepared(

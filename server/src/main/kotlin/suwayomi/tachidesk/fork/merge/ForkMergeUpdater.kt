@@ -154,10 +154,19 @@ object ForkMergeHooks {
         if (chapterRows.none { ForkPageResolver.isVirtualUrl(it[ChapterTable.url]) }) return null
         gate.require(Feature.MERGE)
         val policy = ForkMergePolicy.fromConfig()
+        // a merge that is online only does not download its virtual chapters (per-merge setting, else 1008)
+        val onlineOnlyMangaIds =
+            chapterRows
+                .filter { ForkPageResolver.isVirtualUrl(it[ChapterTable.url]) }
+                .map { it[ChapterTable.manga].value }
+                .distinct()
+                .filter { offlineModeOf(it, policy.offlineMode) == MergeOfflineMode.ONLINE_ONLY }
+                .toSet()
         val virtualIds =
-            chapterRows.filter { ForkPageResolver.isVirtualUrl(it[ChapterTable.url]) }.map { it[ChapterTable.id].value }
+            chapterRows
+                .filter { ForkPageResolver.isVirtualUrl(it[ChapterTable.url]) && it[ChapterTable.manga].value !in onlineOnlyMangaIds }
+                .map { it[ChapterTable.id].value }
         val stockIds = chapterRows.filterNot { ForkPageResolver.isVirtualUrl(it[ChapterTable.url]) }.map { it[ChapterTable.id].value }
-        if (policy.offlineMode == MergeOfflineMode.ONLINE_ONLY) return stockIds
         val sourceIds =
             dbTransaction {
                 ForkChapterLinkTable
@@ -168,6 +177,31 @@ object ForkMergeHooks {
         val redirected = stockIds + sourceIds
         return if (policy.downloadOnceForMirrors) redirected.distinct() else redirected
     }
+
+    /** The offline mode of one merge: its own option, else the server setting. */
+    fun offlineModeOf(
+        mergedMangaId: Int,
+        default: MergeOfflineMode = ForkMergePolicy.fromConfig().offlineMode,
+    ): MergeOfflineMode =
+        ForkMergeRepository
+            .groupByMergedManga(mergedMangaId)
+            ?.options
+            ?.offlineMode
+            ?.let(ForkMergePresetFormat::offlineOf)
+            ?: default
+
+    /**
+     * "Download all" of a merged manga: the real chapters behind its virtual chapters, once each. Chosen
+     * explicitly, so it is not held back by an online-only merge (the old downloadMergedManga did the same).
+     */
+    fun sourceChapterIdsOf(mergedMangaId: Int): List<Int> =
+        dbTransaction {
+            ForkChapterLinkTable
+                .selectAll()
+                .where { ForkChapterLinkTable.mergedChapterId inList ForkMergeRepository.virtualChapterIds(mergedMangaId) }
+                .mapNotNull { it[ForkChapterLinkTable.sourceChapterId] }
+                .distinct()
+        }
 
     /** Virtual chapter ids of a merged manga that are readable offline from a source download (derived, D23). */
     fun sourceDownloadedVirtualIds(mergedMangaId: Int): Set<Int> =

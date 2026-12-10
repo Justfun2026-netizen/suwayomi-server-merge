@@ -301,6 +301,22 @@ class ForkMergeMutation {
         return DeleteMergePresetPayload(input.clientMutationId, ForkMergePresets.delete(input.name))
     }
 
+    data class DownloadMergedMangaInput(
+        val clientMutationId: String? = null,
+        val mergedMangaId: Int,
+    )
+
+    data class DownloadMergedMangaPayload(
+        val clientMutationId: String?,
+        /** How many real chapters were put into the download queue (those already downloaded are skipped by the queue). */
+        val queued: Int,
+    )
+
+    /** Queues the real chapters behind a merge for download, once each (the old "Download merged manga"). */
+    @RequireAuth
+    fun downloadMergedManga(input: DownloadMergedMangaInput): DownloadMergedMangaPayload =
+        DownloadMergedMangaPayload(input.clientMutationId, ForkMergeService.default.downloadAll(input.mergedMangaId))
+
     data class UndoMergeChangeInput(
         val clientMutationId: String? = null,
         val journalId: Int,
