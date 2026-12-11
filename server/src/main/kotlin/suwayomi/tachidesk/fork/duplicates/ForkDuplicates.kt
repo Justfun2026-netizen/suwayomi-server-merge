@@ -64,10 +64,23 @@ data class DuplicateWeights(
                 DuplicateSensitivityPreset.CUSTOM -> null
             }
 
+        /** Minimum and strong score for the saved preset and thresholds; the strong score is never below the minimum. */
+        fun resolveThresholds(
+            preset: DuplicateSensitivityPreset,
+            customMin: Int,
+            customStrong: Int,
+        ): Pair<Int, Int> {
+            val (min, strong) = presetThresholds(preset) ?: (customMin to customStrong)
+            return min to maxOf(strong, min)
+        }
+
         fun fromConfig(): DuplicateWeights {
-            val preset = presetThresholds(serverConfig.duplicatesSensitivityPreset.value)
-            val min = preset?.first ?: serverConfig.duplicatesMinThreshold.value
-            val strong = preset?.second ?: serverConfig.duplicatesStrongThreshold.value
+            val (min, strong) =
+                resolveThresholds(
+                    serverConfig.duplicatesSensitivityPreset.value,
+                    serverConfig.duplicatesMinThreshold.value,
+                    serverConfig.duplicatesStrongThreshold.value,
+                )
             return DuplicateWeights(
                 title = serverConfig.duplicatesWeightTitle.value,
                 coreTitle = serverConfig.duplicatesWeightCoreTitle.value,
@@ -77,7 +90,7 @@ data class DuplicateWeights(
                 chapter = serverConfig.duplicatesWeightChapter.value,
                 thumbnail = serverConfig.duplicatesWeightThumbnail.value,
                 tracker = serverConfig.duplicatesWeightTracker.value,
-                strongThreshold = maxOf(strong, min),
+                strongThreshold = strong,
                 minThreshold = min,
                 useThumbnailHash = serverConfig.duplicatesUseThumbnailHash.value,
                 useTrackerMatching = serverConfig.duplicatesUseTrackerMatching.value,
