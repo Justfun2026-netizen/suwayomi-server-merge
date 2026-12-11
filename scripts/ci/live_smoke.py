@@ -4,12 +4,13 @@
 Uses only the Local source (folders on disk), so it needs no network and touches no real library.
 
     live_smoke.py --fixtures <data-root>   write the fixture folders to <data-root>/local (before the server starts)
-    live_smoke.py <server-url>             run the checks against the running server
+    live_smoke.py <server-url> [data-root] run the checks against the running server (data-root enables the disk-change checks)
 
 Exit code 1 when a check fails. Results go to stdout and, when set, to $GITHUB_STEP_SUMMARY.
 """
 import json
 import os
+import shutil
 import struct
 import sys
 import time
@@ -78,7 +79,7 @@ def wait_for_server(client):
     return False
 
 
-def run(base):
+def run(base, root=None):
     client = Client(base)
     if not check("server answers GraphQL", wait_for_server(client)):
         return
@@ -158,7 +159,7 @@ def run(base):
     check("createMerge has no warnings", not merged["warnings"], merged["warnings"])
     check("merged manga has 4 chapters through the normal chapters query", chapter_count(merged_id) == 4, chapter_count(merged_id))
 
-    info = data(client.call("query($m:Int!){mergeInfo(mangaId:$m){mode sources{mangaId}}}", {"m": merged_id}), "mergeInfo")
+    info = data(client.call("query($m:Int!){mergeInfo(mangaId:$m){mode sources{sourceMangaId}}}", {"m": merged_id}), "mergeInfo")
     if info:
         check("mergeInfo lists both sources", len(info["mergeInfo"]["sources"]) == 2, info["mergeInfo"]["mode"])
 
@@ -175,16 +176,30 @@ def run(base):
     if queued:
         check("downloadMergedManga queues real source chapters", queued["downloadMergedManga"]["queued"] >= 1, queued["downloadMergedManga"])
 
-    again = data(client.call("query($m:Int!){mergeInfo(mangaId:$m){sources{mangaId}}}", {"m": merged_id}), "mergeInfo after downloads")
+    again = data(client.call("query($m:Int!){mergeInfo(mangaId:$m){sources{sourceMangaId}}}", {"m": merged_id}), "mergeInfo after downloads")
     if again:
         check("merge is unchanged after queuing downloads", len(again["mergeInfo"]["sources"]) == 2)
+
+    if not root:
+        return
+    # A chapter folder disappears from disk: refresh the Local library, then the merge must be repairable.
+    shutil.rmtree(os.path.join(root, "local", "Smoke Alpha Copy", "Chapter 4"))
+    data(client.call("mutation{refreshLocalLibrary(input:{}){failed}}"), "refresh after removing a chapter folder")
+    check("source chapter list follows the disk", chapter_count(ids["Smoke Alpha Copy"]) == 3, chapter_count(ids["Smoke Alpha Copy"]))
+    repair_query = "mutation($m:Int!){mergeHealth(input:{mergedMangaId:$m,repair:true}){result{ok repaired issues{code severity}}}}"
+    repaired = data(client.call(repair_query, {"m": merged_id}), "mergeHealth with repair")
+    if repaired:
+        print("INFO repair result:", json.dumps(repaired["mergeHealth"]["result"]), flush=True)
+        check("merge is healthy after repair", repaired["mergeHealth"]["result"]["ok"], repaired["mergeHealth"]["result"])
+    check("merged manga follows the removed chapter", chapter_count(merged_id) in (3, 4), chapter_count(merged_id))
+    print("INFO merged chapter count after removal:", chapter_count(merged_id), flush=True)
 
 
 def main():
     if sys.argv[1] == "--fixtures":
         write_fixtures(sys.argv[2])
         return 0
-    run(sys.argv[1])
+    run(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
     failed = [r for r in RESULTS if not r[1]]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:

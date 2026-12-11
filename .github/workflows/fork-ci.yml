@@ -193,7 +193,7 @@ jobs:
               -jar "$JAR" > server.log 2>&1 &
           SERVER=$!
           set +e
-          python3 scripts/ci/live_smoke.py http://127.0.0.1:4567
+          python3 scripts/ci/live_smoke.py http://127.0.0.1:4567 "$ROOT"
           code=$?
           kill $SERVER
           echo "server.log: $(grep -c ' ERROR ' server.log) ERROR lines"
