@@ -36,6 +36,7 @@ jobs:
       db: ${{ steps.d.outputs.db }}
       schema: ${{ steps.d.outputs.schema }}
       docs: ${{ steps.d.outputs.docs }}
+      live: ${{ steps.d.outputs.live }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -60,17 +61,18 @@ jobs:
           has() { printf '%s\n' "$FILES" | grep -qE "$1"; }
           out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; echo "$1=$2"; }
           if [ "$ALL" = "true" ] || printf '%s\n' "$FILES" | grep -qvE '(\.md|^$)$'; then out code true; else out code false; fi
-          DB=false; SCHEMA=false; DOCS=false
+          DB=false; SCHEMA=false; DOCS=false; LIVE=false
           if [ "$ALL" = "true" ]; then
-            DB=true; SCHEMA=true; DOCS=true
+            DB=true; SCHEMA=true; DOCS=true; LIVE=true
             [ "$EVENT" = "workflow_dispatch" ] && [ "$WANT_PG" = "false" ] && DB=false
             [ "$EVENT" = "workflow_dispatch" ] && [ "$WANT_SCHEMA" = "false" ] && SCHEMA=false
           else
             has '(/database/|/migration/|/model/table/|ServerConfig\.kt|libs\.versions\.toml|\.github/workflows/)' && DB=true
             has '(/graphql/|ServerConfig\.kt|server-config/|\.github/workflows/)' && SCHEMA=true
             has '(ServerConfig\.kt|^docs/|\.github/workflows/)' && DOCS=true
+            has '(^scripts/ci/|/fork/merge/|/source/local/|/graphql/mutations/Fork)' && LIVE=true
           fi
-          out db "$DB"; out schema "$SCHEMA"; out docs "$DOCS"
+          out db "$DB"; out schema "$SCHEMA"; out docs "$DOCS"; out live "$LIVE"
 
   build-test:
     name: Lint, build, test, H2 smoke start
@@ -159,6 +161,51 @@ jobs:
           echo "### Fork CI (server)" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           echo "Job status: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
+
+  live-smoke:
+    name: Live smoke test (real server, Local source only)
+    needs: [detect, build-test]
+    if: ${{ needs.detect.outputs.live == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 25
+          distribution: 'zulu'
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-jar
+          path: jar
+      - name: Write fixtures, start the server on a fresh temporary data root, run the checks
+        run: |
+          ROOT="$PWD/live-data"
+          mkdir -p "$ROOT"
+          python3 scripts/ci/live_smoke.py --fixtures "$ROOT"
+          gcc -fPIC -I$JAVA_HOME/include -I$JAVA_HOME/include/linux -shared scripts/resources/catch_abort.c -lpthread -o catch_abort.so
+          JAR=$(ls jar/*.jar | head -1)
+          LD_PRELOAD="$PWD/catch_abort.so" java -Xmx1g \
+              -Dsuwayomi.tachidesk.config.server.rootDir="$ROOT" \
+              -Dsuwayomi.tachidesk.config.server.systemTrayEnabled=false \
+              -Dsuwayomi.tachidesk.config.server.initialOpenInBrowserEnabled=false \
+              -Dsuwayomi.tachidesk.config.server.ip=127.0.0.1 \
+              -jar "$JAR" > server.log 2>&1 &
+          SERVER=$!
+          set +e
+          python3 scripts/ci/live_smoke.py http://127.0.0.1:4567
+          code=$?
+          kill $SERVER
+          echo "server.log: $(grep -c ' ERROR ' server.log) ERROR lines"
+          exit $code
+      - name: Server log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-smoke-server-log
+          path: server.log
+          if-no-files-found: ignore
+          retention-days: 3
 
   postgres-smoke:
     name: PostgreSQL smoke start (only when database code changed, or on demand)
