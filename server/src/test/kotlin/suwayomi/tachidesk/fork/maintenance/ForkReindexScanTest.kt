@@ -26,16 +26,17 @@ class ForkReindexScanTest : ApplicationTest() {
     private fun scanWithFile(
         manga: Int,
         fileName: String,
-    ): ReindexOrphan {
-        val dir = File(getMangaDownloadDir(manga))
-        dir.mkdirs()
-        File(dir, fileName).writeBytes(byteArrayOf(1, 2, 3))
-        try {
-            return runBlocking { reindex.scan(listOf(manga)) }.orphans.single()
-        } finally {
-            dir.deleteRecursively()
+    ): ReindexOrphan =
+        runBlocking {
+            val dir = File(getMangaDownloadDir(manga))
+            dir.mkdirs()
+            File(dir, fileName).writeBytes(byteArrayOf(1, 2, 3))
+            try {
+                reindex.scan(listOf(manga)).orphans.single()
+            } finally {
+                dir.deleteRecursively()
+            }
         }
-    }
 
     @Test
     fun `a file that looks like no chapter is reported as NONE`() {
