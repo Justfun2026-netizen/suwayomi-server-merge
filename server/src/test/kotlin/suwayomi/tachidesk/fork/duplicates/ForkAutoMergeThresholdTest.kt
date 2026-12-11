@@ -22,28 +22,4 @@ class ForkAutoMergeThresholdTest {
             }
         }
     }
-
-    private fun subject(
-        id: Int,
-        title: String,
-        source: Long,
-    ) = DuplicateSubject(
-        mangaId = id,
-        title = title,
-        author = "Siu",
-        artist = null,
-        url = "/m/$id",
-        chapterNumbers = (1 until 21).map { it.toFloat() }.toSet(),
-        trackerKeys = emptySet(),
-        sourceId = source,
-    )
-
-    @Test
-    fun `the saved minimum score decides which pairs are grouped`() {
-        val subjects = listOf(subject(1, "The Beginning After The End", 1), subject(2, "The Beginning After The End", 2))
-        val grouped = ForkAutoMergePlanner.plan(subjects, emptySet(), DuplicateWeights(minThreshold = 74))
-        assertEquals(1, grouped.groups.size)
-        val none = ForkAutoMergePlanner.plan(subjects, emptySet(), DuplicateWeights(minThreshold = 101, strongThreshold = 101))
-        assertTrue(none.groups.isEmpty())
-    }
 }

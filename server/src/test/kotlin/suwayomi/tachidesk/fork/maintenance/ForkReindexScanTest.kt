@@ -52,7 +52,7 @@ class ForkReindexScanTest : ApplicationTest() {
         val manga = ForkTestFixtures.manga("Reindex ambiguous")
         val first = ForkTestFixtures.chapter(manga, 1f, 1, name = "Chapter 1")
         val second = ForkTestFixtures.chapter(manga, 1f, 2, name = "Chapter 1")
-        val orphan = scanWithFile(manga, "Chapter 1.cbz")
+        val orphan = scanWithFile(manga, "scan Chapter 1.cbz")
         assertEquals(ReindexMatch.AMBIGUOUS, orphan.match)
         assertEquals(setOf(first, second), orphan.chapterIds.toSet())
     }
