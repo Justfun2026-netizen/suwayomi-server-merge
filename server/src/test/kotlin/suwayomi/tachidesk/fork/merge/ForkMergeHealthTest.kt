@@ -17,6 +17,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import suwayomi.tachidesk.fork.ForkGate
 import suwayomi.tachidesk.fork.ForkTestFixtures
+import suwayomi.tachidesk.fork.database.ForkChapterLinkTable
 import suwayomi.tachidesk.fork.database.ForkChapterPartTable
 import suwayomi.tachidesk.manga.model.table.ChapterTable
 import suwayomi.tachidesk.test.ApplicationTest
@@ -87,6 +88,23 @@ class ForkMergeHealthTest : ApplicationTest() {
         assertTrue(repaired.ok)
         assertEquals(emptyList(), repaired.issues)
         assertTrue(repaired.repaired > 0)
+    }
+
+    @Test
+    fun `a chapter the merge already flagged as removed from its source is only a warning`() {
+        val merged = mirror()
+        transaction {
+            ForkChapterLinkTable.update({ ForkChapterLinkTable.sourceChapterId eq merged.chaptersOfA[0] }) {
+                it[ForkChapterLinkTable.status] = LinkStatus.SOURCE_MISSING.name
+            }
+            ChapterTable.deleteWhere { ChapterTable.id eq merged.chaptersOfA[0] }
+        }
+
+        val found = health.check(merged.mergedMangaId, repair = false)
+        assertTrue(found.ok)
+        assertEquals(listOf("MISSING_SOURCE_CHAPTER"), codes(found))
+        assertEquals("WARN", found.issues.single().severity)
+        assertFalse(found.issues.single().repairable)
     }
 
     @Test

@@ -9,6 +9,7 @@
 package suwayomi.tachidesk.fork.merge
 
 import kotlinx.serialization.Serializable
+import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -112,6 +113,32 @@ class ForkMergeHealth(
         return MergeHealthResult(mergedMangaId, issues.none { it.severity == "ERROR" }, issues, repaired)
     }
 
+    /**
+     * A chapter the source no longer has. When the merge already flagged it (SOURCE_MISSING, setting `mergeDetectRemovedChapters`)
+     * it is kept on purpose so reading progress is not lost, so it is only a warning; otherwise it is an error that a repair can fix.
+     */
+    private fun missingSourceChapter(
+        link: ResultRow,
+        mergedMangaId: Int,
+        mangaExists: Boolean,
+    ): MergeHealthIssue {
+        val keptOnPurpose = link[ForkChapterLinkTable.status] == LinkStatus.SOURCE_MISSING.name
+        return MergeHealthIssue(
+            if (keptOnPurpose) "WARN" else "ERROR",
+            MergeHealthCode.MISSING_SOURCE_CHAPTER.name,
+            if (keptOnPurpose) {
+                "Chapter was removed from its source and is kept so reading progress is not lost"
+            } else {
+                "Merged chapter cannot find its original source chapter"
+            },
+            mergedMangaId,
+            link[ForkChapterLinkTable.mergedChapterId],
+            link[ForkChapterLinkTable.sourceMangaId],
+            link[ForkChapterLinkTable.sourceChapterId],
+            mangaExists && !keptOnPurpose,
+        )
+    }
+
     private fun findIssues(mergedMangaId: Int): List<MergeHealthIssue> {
         val issues = mutableListOf<MergeHealthIssue>()
         val virtualRows = ChapterTable.selectAll().where { ChapterTable.manga eq mergedMangaId }.toList()
@@ -158,17 +185,7 @@ class ForkMergeHealth(
             if (sourceChapter == null) {
                 // chapters made of parts report their broken part below
                 if (link[ForkChapterLinkTable.linkKind] == LinkKind.CHAPTER.name) {
-                    issues +=
-                        MergeHealthIssue(
-                            "ERROR",
-                            MergeHealthCode.MISSING_SOURCE_CHAPTER.name,
-                            "Merged chapter cannot find its original source chapter",
-                            mergedMangaId,
-                            chapterId,
-                            sourceMangaId,
-                            sourceChapterId,
-                            mangaExists,
-                        )
+                    issues += missingSourceChapter(link, mergedMangaId, mangaExists)
                 }
             } else if (link[ForkChapterLinkTable.linkKind] == LinkKind.CHAPTER.name) {
                 val sourcePages = sourceChapter[ChapterTable.pageCount]
