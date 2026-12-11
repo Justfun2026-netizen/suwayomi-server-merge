@@ -197,6 +197,7 @@ jobs:
           code=$?
           kill $SERVER
           echo "server.log: $(grep -c ' ERROR ' server.log) ERROR lines"
+          grep -A6 ' ERROR ' server.log | head -30 || true
           exit $code
       - name: Server log
         if: always()
